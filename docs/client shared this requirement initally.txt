@@ -1,0 +1,190 @@
+[ORIGINAL REQUIREMENT]
+Master Product Requirements Document (PRD)
+Project: PetScrub IoT Multi-Tenant Service Platform Version: 1.0 (Prototype & MVP Specification) Date: January 16, 2026
+1. Executive Summary
+We are building a scalable, multi-tenant SaaS platform to control commercial self-service dog wash units.
+The Business Model: We license hardware/software to independent business owners ("Tenants").
+The Workflow: Customers buy "Credits" to activate machines via a mobile web app. They can either activate the machine themselves ("Self-Serve") or generate a code for a staff member to activate it ("Done-For-You").
+Core Constraint: The system requires robust role-based access control, a "credit escrow" system for service codes, and offline-resilient hardware logic.
+2. Technology Stack (Non-Negotiable)
+Frontend: Next.js 14 (App Router) + Tailwind CSS.
+Backend / Database: Supabase (PostgreSQL, Auth, Realtime, Edge Functions).
+Payments: Stripe Connect (Platform splits revenue between PetScrub and Tenants).
+Hardware Firmware: C++ using PlatformIO (Target: ESP32).
+Note: Firmware must support OTA (Over-the-Air) updates in future phases, but initial build focuses on stability.
+3. User Roles & Access Control (RBAC)
+The system relies on strict Row Level Security (RLS) to enforce these four roles:
+Role
+Access Level
+Responsibilities & Capabilities
+1. Super Admin
+Global Access
+• Manage ALL machines, owners, and users. • View Global Revenue & Logs. • Global Override: Can force-start any machine. • Provision new machines (Generate IDs).
+2. Machine Owner
+Tenant
+• View assigned machines only. • View Tenant Revenue (not Platform fees). • Manage their Contractors. • Maintenance Override: Can force-start their machines.
+3. Contractor
+Staff
+• Access "Technician Dashboard". • Input Customer "Service Codes". • Staff Override: Can force-start machines (if enabled). • Restriction: CANNOT view revenue or pricing.
+4. Customer
+End User
+• Purchase/Hold Credits. • Activate "Self-Serve". • Generate "Service Vouchers" for Contractors.
+
+4. Functional Modules
+Module A: Wallet & Dual-Pricing System
+Instead of direct charges per wash, we use a Credit System (1 Credit = $1.00 USD).
+Variable Pricing: Every machine has two distinct prices stored in the database:
+price_self_serve: 15 Credits ($15.00)
+price_service: 35 Credits ($35.00 - "Done For You")
+Credit Escrow (The Voucher Logic):
+Generation: When a Customer generates a Service Code for a Contractor, the system moves 35 Credits from their available_balance to reserved_balance.
+Redemption: When the Contractor enters the code, the 35 Credits are "burned" (Revenue Recognized).
+Cancellation: If the code is unused and cancelled, the 35 Credits return to available_balance.
+Module B: Activation Workflows
+Mode 1: Self-Serve (Customer is at the machine)
+User scans QR Code.
+System checks: Machine Status == 'Idle'.
+User taps "Start Self-Serve (15 Credits)".
+System deducts 15 credits \rightarrow Updates active_until timestamp \rightarrow Machine Activates.
+Mode 2: Done-For-You (Contractor is at the machine)
+Contractor logs into Technician Dashboard.
+Contractor selects the machine in front of them.
+Contractor enters the 6-digit Service Code provided by the Customer.
+System validates code \rightarrow Captures the reserved 35 credits \rightarrow Machine Activates.
+Audit Log: Records that Contractor X activated the machine paid for by Customer Y.
+Mode 3: Manual Override (Force Start)
+Admin, Owner, or Contractor presses the "Force Start / Override" switch in their dashboard.
+Payment Bypass: No credits are checked or deducted.
+Mandatory Logging: The system MUST create a log entry identifying exactly who pressed the button.
+Module C: IoT Control Logic ("Hybrid Sync")
+To prevent customers from losing money due to Wi-Fi drops, the ESP32 must use a hybrid sync approach.
+The Truth Source: The Supabase database holds an active_until timestamp (e.g., 2023-10-27 14:30:00).
+The Trigger (Push): Supabase Realtime pushes a signal to the ESP32 immediately upon payment.
+The Failsafe (Poll): The ESP32 polls the database every 15-30 seconds to check active_until.
+The Local Decision:
+if (current_time_ntp < active_until_from_db) {
+   relay_pin = HIGH; // Machine ON
+} else {
+   relay_pin = LOW;  // Machine OFF
+}
+
+
+5. Admin Dashboard Features
+A high-density, table-based interface.
+Fleet Overview:
+Table: Machine Name | Status (Online/Offline) | Current State (Active/Idle) | Today's Revenue.
+Action: Force Start button (triggers Override).
+User Management:
+"Add User" Form: Email, Role, Initial Credit Grant.
+"Provision Machine" Form: Generate new Machine UUID, Assign to Owner, Set Prices ($15/$35).
+Audit Logs:
+A searchable history of every activation.
+Critical: Must clearly distinguish between PAID activations and OVERRIDE activations.
+6. Database Schema (Blueprint)
+-- 1. USERS & WALLETS
+create table profiles (
+  id uuid references auth.users primary key,
+  role text check (role in ('admin', 'owner', 'contractor', 'customer')),
+  credits_available integer default 0,
+  credits_reserved integer default 0
+);
+
+-- 2. MACHINES
+create table machines (
+  id uuid primary key default gen_random_uuid(), -- The UUID burned into ESP32
+  owner_id uuid references profiles(id),
+  name text,
+  status text, -- 'online', 'offline'
+  active_until timestamp with time zone, -- The "Truth" for the ESP32
+  price_self_serve integer default 15,
+  price_service integer default 35
+);
+
+-- 3. SERVICE VOUCHERS
+create table service_codes (
+  code text primary key, -- '882910'
+  creator_id uuid references profiles(id), -- The Customer
+  is_used boolean default false,
+  reserved_amount integer default 35
+);
+
+-- 4. THE BLACK BOX (LOGS)
+create table device_logs (
+  id uuid primary key default gen_random_uuid(),
+  machine_id uuid references machines(id),
+  actor_id uuid references profiles(id), -- Who pressed the button (Contractor/Admin)
+  payer_id uuid references profiles(id), -- Who paid (Customer). NULL if Override.
+  action_type text, -- 'SELF_SERVE', 'VOUCHER_REDEEM', 'MANUAL_OVERRIDE'
+  created_at timestamp default now()
+);
+
+
+7. Acceptance Criteria (Definition of Done)
+Pricing Validation: Self-serve deducts 15 credits. Generating a Service Code moves 35 credits to escrow.
+Override Auditing: When an Admin/Contractor uses "Force Start", the machine activates, and the device_logs table shows action_type: 'MANUAL_OVERRIDE' with the correct actor_id.
+Role Security: A Contractor logging in cannot see the Revenue charts. A Customer cannot access the "Force Start" button.
+Hardware Resilience: Simulating a power outage during a wash results in the machine automatically resuming when power returns (provided time remains on the active_until clock).
+
+
+
+
+
+
+
+[NEW REQUIREMENT I NEEDED TO DELIVER]
+1. Project Overview & Scope Boundary
+We are building a multi-tenant SaaS platform to manage pet wash vending machines.
+The "Hardware Connection" Scope
+• IN SCOPE (Deliverables):
+o Full Web Application (Next.js) & Database (Supabase).
+o The IoT API: The endpoints and WebSocket channels required for a device to connect.
+o Hardware Validation: You must demonstrate that your API successfully drives a physical ESP32 device during the final review.
+• OUT OF SCOPE (Non-Deliverables):
+o Firmware Source Code: You do not need to deliver the .ino or C++ files.
+
+
+
+2. User Roles & Permissions (RBAC)
+The application must strictly enforce these four roles via Row Level Security (RLS):
+1. Super Admin: Global view. Can generate "Device API Keys" for the hardware.
+2. Tenant: Owns machines. Sets pricing. Can invite Groomers.
+3. Contractor Groomer: "Service Mode" access. Can view unit status but no financial data.
+4. Customer: Guest checkout via QR code (Self-Service or Done-For-You).
+3. Pricing Logic (Service Menu)
+The database and UI must support two tiers per machine:
+1. Self-Service: Customer pays $X to wash the pet themselves.
+2. Done-For-You: Customer pays $Y for a professional wash.
+4. Phased Feature Requirements
+Phase 1: Core Architecture & Payments
+• Stripe Connect: Tenants onboard to receive split payments.
+• Activation Logic: Payment $\rightarrow$ Server updates active_until $\rightarrow$ Server sends Realtime signal.
+• Groomer Access: Dashboard to view assigned units.
+Phase 2: Operations & Resilience
+• Refunds: Tenant button to reverse Stripe funds.
+• Soap Sensor: UI displays warning if API reports low soap.
+• Service Bypass: Groomer button to activate machine without payment (logging the event).
+5. Technical Specifications: The Device Bridge
+You must build the following API architecture to support the hardware:
+A. Authentication
+• Method: API Key Headers (x-device-key).
+• Requirement: Admin Dashboard must allow us to generate/view these keys so we can flash them to our production devices later.
+B. Required API Endpoints
+Your backend must expose these routes for the hardware:
+1. Status Sync (Polling): GET /api/device/sync
+o Returns: { authorized: true, active_until: [timestamp] }
+2. Realtime Command:
+o Supabase Realtime Channel listening for DB updates on the units table.
+3. Telemetry Ingest (Phase 2): POST /api/device/telemetry
+o Accepts: { soap_level: 40 }
+6. Acceptance Criteria (The Definition of Done)
+The project is accepted only after a Live Demonstration (Video Call):
+1. The Hardware Connectivity Test:
+o Action: You (the Developer) must have a physical ESP32 powered on.
+o Trigger: We (the Client) will make a Stripe payment on the deployed web app.
+o Success: The physical ESP32 on your desk must react (e.g., turn on an LED) within 3 seconds.
+o Note: We do not need the code you used to make it blink, just the proof that the Web App sent the signal correctly.
+2. The "Unplug" Resilience Test:
+o Action: Start a 10-minute session. Unplug the ESP32. Plug it back in.
+o Success: The device must query your API and turn the LED back on immediately.
+3. Role Security Test:
+o Verify a "Groomer" cannot view the "Tenant's" earnings.
