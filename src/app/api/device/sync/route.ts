@@ -2,30 +2,35 @@ import { createClient } from "@supabase/supabase-js";
 import { NextResponse } from "next/server";
 import { Database } from "@/types/database.types";
 
-// We use the direct client here because this is a machine-to-machine API
-// that uses custom header authentication, not Supabase auth sessions.
 const supabaseUrl = process.env.NEXT_PUBLIC_SUPABASE_URL!;
 const supabaseServiceKey = process.env.SUPABASE_SERVICE_ROLE_KEY!;
 const supabase = createClient<Database>(supabaseUrl, supabaseServiceKey);
 
+type DeviceKeyRecord = {
+    machine_id: string;
+    revoked_at: string | null;
+};
+
 export async function GET(request: Request) {
-    const deviceKey = request.headers.get("x-device-key");
+    const deviceKey = request.headers.get("x-device-key") || request.headers.get("X-Device-Key");
 
     if (!deviceKey) {
         return NextResponse.json({ authorized: false, error: "Missing API Key" }, { status: 401 });
     }
 
     // 1. Validate the device key
-    const { data: keyRecord, error: keyError } = await supabase
+    const { data, error: keyError } = await supabase
         .from("device_keys")
-        .select("machine_id")
+        .select("machine_id, revoked_at")
         .eq("key_value", deviceKey)
-        .is("revoked_at", null)
         .single();
 
+    const keyRecord = data as DeviceKeyRecord | null;
+
     if (keyError || !keyRecord) {
-        return NextResponse.json({ authorized: false, error: "Invalid or Revoked API Key" }, { status: 401 });
+        return NextResponse.json({ authorized: false, error: "Invalid API Key" }, { status: 401 });
     }
+
 
     // 2. Fetch machine status
     const { data: machine, error: machineError } = await supabase
@@ -41,11 +46,10 @@ export async function GET(request: Request) {
     // 3. Mark machine as online and update last_sync
     await supabase
         .from("machines")
-        .update({ status: "online", last_sync: new Date().toISOString() })
+        .update({ status: "online", last_sync: new Date().toISOString() } as any)
         .eq("id", keyRecord.machine_id);
 
     // 4. Return the activation status
-    // active_until is a timestamp, we convert to Unix for easier ESP32 parsing
     const activeUntilUnix = machine.active_until
         ? Math.floor(new Date(machine.active_until).getTime() / 1000)
         : 0;

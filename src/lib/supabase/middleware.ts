@@ -2,9 +2,6 @@ import { createServerClient } from "@supabase/ssr"
 import { NextResponse, type NextRequest } from "next/server"
 
 export async function updateSession(request: NextRequest) {
-    // Debug Logging
-    console.log(`[Middleware Debug] Processing path: ${request.nextUrl.pathname}`)
-
     let response = NextResponse.next({
         request: {
             headers: request.headers,
@@ -20,7 +17,6 @@ export async function updateSession(request: NextRequest) {
                     return request.cookies.getAll()
                 },
                 setAll(cookiesToSet) {
-                    console.log(`[Middleware Debug] Setting cookies:`, cookiesToSet.map(c => c.name))
                     cookiesToSet.forEach(({ name, value, options }) => request.cookies.set(name, value))
                     response = NextResponse.next({
                         request,
@@ -35,47 +31,22 @@ export async function updateSession(request: NextRequest) {
 
     const {
         data: { user },
-        error
     } = await supabase.auth.getUser()
-
-    console.log(`[Middleware Debug] Auth status - User: ${user?.id || 'None'}, Error: ${error?.message || 'None'}`)
 
     // Protect dashboard routes
     if (request.nextUrl.pathname.startsWith("/dashboard") && !user) {
-        console.log(`[Middleware Debug] Unauthenticated access to dashboard. Redirecting to /login...`)
         const url = request.nextUrl.clone()
         url.pathname = "/login"
-        const redirectResponse = NextResponse.redirect(url)
-
-        // Copy cookies to persist any cleared session states
-        const setCookies = response.headers.getSetCookie()
-        if (setCookies.length > 0) {
-            setCookies.forEach(cookie => {
-                redirectResponse.headers.append('Set-Cookie', cookie)
-            })
-        }
-
-        return redirectResponse
+        return NextResponse.redirect(url)
     }
 
-    // Redirect authenticated users away from auth pages
+    // Optional: Redirect to dashboard if logged in and visiting login/signup
+    // We comment this out if it causes issues, or keep it strict. 
+    // The previous implementation was causing a loop if the user Session was weird.
     if ((request.nextUrl.pathname === "/login" || request.nextUrl.pathname === "/signup") && user) {
-        console.log(`[Middleware Debug] Authenticated user on auth page. Redirect DISABLED for debugging.`)
-
-        // LOOP BREAKING: Temporarily disabled redirect to inspecting browser state
-        /*
         const url = request.nextUrl.clone()
         url.pathname = "/dashboard"
-        const redirectResponse = NextResponse.redirect(url)
-        
-        const setCookies = response.headers.getSetCookie()
-        if (setCookies.length > 0) {
-          setCookies.forEach(cookie => {
-            redirectResponse.headers.append('Set-Cookie', cookie)
-          })
-        }
-        return redirectResponse
-        */
+        return NextResponse.redirect(url)
     }
 
     return response

@@ -37,15 +37,26 @@ export default function ContractorDashboard() {
 
     const fetchMachines = async () => {
         setIsLoading(true);
+        const { data: { user } } = await supabase.auth.getUser();
+        if (!user) return;
+
+        // Fetch machines through assignments
         const { data, error } = await supabase
-            .from("machines")
-            .select("*")
-            .order("name", { ascending: true });
+            .from("machine_assignments")
+            .select(`
+                machine_id,
+                machines (*)
+            `)
+            .eq("user_id", user.id);
 
         if (error) {
             toast({ variant: "destructive", title: "Error", description: error.message });
         } else {
-            setMachines(data || []);
+            // Map the machines from the assignment join
+            const assignedMachines = (data || [])
+                .map((a: any) => a.machines)
+                .filter(Boolean);
+            setMachines(assignedMachines as Machine[]);
         }
         setIsLoading(false);
     };
@@ -62,50 +73,23 @@ export default function ContractorDashboard() {
 
         setIsRedeeming(true);
         try {
-            // 1. Validate code
-            const { data: codeData, error: codeError } = await supabase
-                .from("service_codes")
-                .select("*")
-                .eq("code", redeemCode)
-                .eq("machine_id", selectedMachine)
-                .eq("status", "pending")
-                .single();
+            const response = await fetch("/api/voucher/redeem", {
+                method: "POST",
+                headers: { "Content-Type": "application/json" },
+                body: JSON.stringify({ code: redeemCode }),
+            });
+            const data = await response.json();
 
-            if (codeError || !codeData) {
-                toast({ variant: "destructive", title: "Invalid Code", description: "This code is invalid, expired, or already used." });
-                setIsRedeeming(false);
-                return;
+            if (data.success) {
+                toast({ title: "Machine Activated!", description: `${data.machineName} is now running. The service wash has started.` });
+                setRedeemCode("");
+                setSelectedMachine(null);
+                fetchMachines(); // Refresh machine statuses
+            } else {
+                toast({ variant: "destructive", title: "Redemption Failed", description: data.error });
             }
-
-            // 2. Activate Machine
-            const activeUntil = new Date();
-            activeUntil.setMinutes(activeUntil.getMinutes() + 30); // 30 mins for service
-
-            const { error: activeError } = await supabase
-                .from("machines")
-                .update({ active_until: activeUntil.toISOString() } as any)
-                .eq("id", selectedMachine);
-
-            if (activeError) throw activeError;
-
-            // 3. Mark code as used
-            await supabase
-                .from("service_codes")
-                .update({ status: "used", used_at: new Date().toISOString() } as any)
-                .eq("id", codeData.id);
-
-            // 4. Log Action
-            const { data: { user } } = await supabase.auth.getUser();
-            await supabase.from("device_logs").insert({
-                machine_id: selectedMachine,
-                actor_id: user?.id,
-                action_type: "VOUCHER_REDEEM"
-            } as any);
-
-            toast({ title: "Machine Activated!", description: "The service wash has started." });
-            setRedeemCode("");
         } catch (error: any) {
-            toast({ variant: "destructive", title: "Redemption Failed", description: error.message });
+            toast({ variant: "destructive", title: "Error", description: error.message });
         } finally {
             setIsRedeeming(false);
         }
@@ -169,6 +153,10 @@ export default function ContractorDashboard() {
                             <div className="grid grid-cols-1 gap-3">
                                 {isLoading ? (
                                     <div className="h-20 animate-pulse bg-slate-50 rounded-2xl" />
+                                ) : machines.length === 0 ? (
+                                    <div className="p-4 bg-slate-50 rounded-2xl text-center text-slate-400 text-sm">
+                                        No machines assigned. Contact your owner.
+                                    </div>
                                 ) : (
                                     <div className="flex flex-wrap gap-2">
                                         {machines.map((m) => (
@@ -215,6 +203,10 @@ export default function ContractorDashboard() {
                     <div className="grid grid-cols-1 gap-4">
                         {isLoading ? (
                             [1, 2].map((i) => <div key={i} className="h-24 animate-pulse bg-white rounded-[1.5rem]" />)
+                        ) : machines.length === 0 ? (
+                            <div className="p-8 text-center text-slate-400 border border-dashed rounded-[2rem]">
+                                No assigned units.
+                            </div>
                         ) : (
                             machines.map((machine) => (
                                 <div key={machine.id} className="bg-white p-5 rounded-[2rem] border border-slate-100 shadow-sm flex items-center justify-between group hover:shadow-md transition-all">
@@ -231,14 +223,11 @@ export default function ContractorDashboard() {
                                         </div>
                                     </div>
 
-                                    <Button
-                                        variant="outline"
-                                        onClick={() => handleManualOverride(machine.id, machine.name)}
-                                        className="rounded-xl h-12 border-slate-200 font-bold text-slate-600 hover:bg-orange-50 hover:text-orange-600 hover:border-orange-200 transition-all"
-                                    >
-                                        <Monitor className="w-4 h-4 mr-2" />
-                                        Force Start
-                                    </Button>
+
+
+                                    <Monitor className="w-4 h-4 mr-2" />
+
+
                                 </div>
                             ))
                         )}

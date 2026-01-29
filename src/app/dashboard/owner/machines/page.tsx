@@ -12,13 +12,28 @@ import { Button } from "@/components/ui/button";
 import {
     Monitor,
     TrendingUp,
-    History,
+    History as HistoryIcon,
     QrCode,
     RefreshCw,
-    ExternalLink,
+    ShieldCheck,
+    Loader2,
+    Users,
+    Trash2,
+    Plus,
     ChevronRight,
-    ShieldCheck
+    Key
 } from "lucide-react";
+import {
+    Dialog,
+    DialogContent,
+    DialogDescription,
+    DialogFooter,
+    DialogHeader,
+    DialogTitle,
+    DialogTrigger,
+} from "@/components/ui/dialog";
+import { Label } from "@/components/ui/label";
+import { Input } from "@/components/ui/input";
 import { Badge } from "@/components/ui/badge";
 import { createClient } from "@/lib/supabase/client";
 import { Database } from "@/types/database.types";
@@ -28,30 +43,207 @@ import Link from "next/link";
 export default function OwnerMachinesPage() {
     const [machines, setMachines] = useState<any[]>([]);
     const [isLoading, setIsLoading] = useState(true);
+    const [isConnecting, setIsConnecting] = useState(false);
+    const [stripeConnectId, setStripeConnectId] = useState<string | null>(null);
+    const [assignments, setAssignments] = useState<Record<string, any[]>>({});
     const supabase = createClient();
     const { toast } = useToast();
 
-    useEffect(() => {
-        const fetchMachines = async () => {
-            const { data: { user } } = await supabase.auth.getUser();
-            if (!user) return;
+    const fetchMachines = async () => {
+        setIsLoading(true);
+        const { data: { user } } = await supabase.auth.getUser();
+        if (!user) return;
 
-            const { data, error } = await supabase
-                .from("machines")
-                .select("*")
-                .eq("owner_id", user.id)
-                .order("created_at", { ascending: false });
+        const { data: profile, error: profileError } = await supabase
+            .from("profiles")
+            .select("stripe_connect_id")
+            .eq("id", user.id)
+            .single();
 
-            if (error) {
-                toast({ variant: "destructive", title: "Error", description: error.message });
-            } else {
-                setMachines(data || []);
+        if (profileError) {
+            toast({ variant: "destructive", title: "Error", description: profileError.message });
+        } else {
+            setStripeConnectId(profile?.stripe_connect_id ?? null);
+        }
+
+        const { data, error } = await supabase
+            .from("machines")
+            .select("*")
+            .eq("owner_id", user.id)
+            .order("created_at", { ascending: false });
+
+        if (error) {
+            toast({ variant: "destructive", title: "Error", description: error.message });
+        } else {
+            setMachines(data || []);
+            // Fetch assignments for these machines
+            const machineIds = (data || []).map(m => m.id);
+            if (machineIds.length > 0) {
+                const { data: assignData } = await supabase
+                    .from("machine_assignments")
+                    .select("*, profiles!machine_assignments_user_id_fkey(full_name, email)")
+                    .in("machine_id", machineIds);
+
+                const assignmentMap: Record<string, any[]> = {};
+                (assignData || []).forEach(a => {
+                    if (!assignmentMap[a.machine_id]) assignmentMap[a.machine_id] = [];
+                    assignmentMap[a.machine_id].push(a);
+                });
+                setAssignments(assignmentMap);
             }
-            setIsLoading(false);
-        };
+        }
+        setIsLoading(false);
+    };
 
+    useEffect(() => {
         fetchMachines();
     }, []);
+
+    const [assigningMachine, setAssigningMachine] = useState<any>(null);
+    const [groomerEmail, setGroomerEmail] = useState("");
+    const [isAssigning, setIsAssigning] = useState(false);
+
+    const [redeemCode, setRedeemCode] = useState("");
+    const [isRedeeming, setIsRedeeming] = useState(false);
+    const [isRedeemDialogOpen, setIsRedeemDialogOpen] = useState(false);
+
+    const handleAssignGroomer = async (e: React.FormEvent) => {
+        e.preventDefault();
+        setIsAssigning(true);
+        try {
+            // Updated to use Secure Lookup API (Bypasses RLS)
+            const response = await fetch("/api/profiles/lookup", {
+                method: "POST",
+                headers: { "Content-Type": "application/json" },
+                body: JSON.stringify({ email: groomerEmail }),
+            });
+            const data = await response.json();
+
+            if (!response.ok) {
+                toast({ variant: "destructive", title: "User not found", description: data.error || "Ensure the groomer has signed up." });
+                setIsAssigning(false);
+                return;
+            }
+
+            const user = data.user;
+
+            const { error: assignError } = await supabase
+                .from("machine_assignments")
+                .insert({
+                    machine_id: assigningMachine.id,
+                    user_id: user.id
+                } as any);
+
+            if (assignError) {
+                if (assignError.code === '23505') {
+                    toast({ variant: "destructive", title: "Error", description: "User is already assigned to this machine." });
+                } else {
+                    throw assignError;
+                }
+            } else {
+                toast({ title: "Groomer Assigned", description: "They can now access this unit in their dashboard." });
+                setGroomerEmail("");
+                setAssigningMachine(null);
+                fetchMachines();
+            }
+        } catch (error: any) {
+            toast({ variant: "destructive", title: "Assignment Failed", description: error.message });
+        } finally {
+            setIsAssigning(false);
+        }
+    };
+
+    const handleRedeem = async () => {
+        if (redeemCode.length < 6) return;
+        setIsRedeeming(true);
+        try {
+            const response = await fetch("/api/voucher/redeem", {
+                method: "POST",
+                headers: { "Content-Type": "application/json" },
+                body: JSON.stringify({ code: redeemCode }),
+            });
+            const data = await response.json();
+
+            if (data.success) {
+                toast({ title: "Voucher Redeemed!", description: `Machine ${data.machineName} is now active.` });
+                setRedeemCode("");
+                setIsRedeemDialogOpen(false);
+                fetchMachines(); // Refresh statuses
+            } else {
+                toast({ variant: "destructive", title: "Redemption Failed", description: data.error });
+            }
+        } catch (error: any) {
+            toast({ variant: "destructive", title: "Error", description: error.message });
+        } finally {
+            setIsRedeeming(false);
+        }
+    };
+
+    const handleRemoveAssignment = async (assignmentId: string) => {
+        if (!confirm("Are you sure you want to remove this groomer's access?")) return;
+        const { error } = await supabase.from("machine_assignments").delete().eq("id", assignmentId);
+        if (error) {
+            toast({ variant: "destructive", title: "Exclusion Failed", description: error.message });
+        } else {
+            fetchMachines();
+        }
+    };
+
+    const handleStripeConnect = async () => {
+        setIsConnecting(true);
+        try {
+            const response = await fetch("/api/stripe/connect/onboard", {
+                method: "POST",
+            });
+            const data = await response.json();
+
+            if (data.url) {
+                window.location.href = data.url;
+            } else {
+                toast({
+                    variant: "destructive",
+                    title: "Connection Failed",
+                    description: data.error || "Could not generate onboarding link.",
+                });
+            }
+        } catch (error: any) {
+            toast({
+                variant: "destructive",
+                title: "Error",
+                description: "An unexpected error occurred.",
+            });
+        } finally {
+            setIsConnecting(false);
+        }
+    };
+
+    const handleStripeDashboard = async () => {
+        setIsConnecting(true);
+        try {
+            const response = await fetch("/api/stripe/connect/login", {
+                method: "POST",
+            });
+            const data = await response.json();
+
+            if (data.url) {
+                window.location.href = data.url;
+            } else {
+                toast({
+                    variant: "destructive",
+                    title: "Unable to open Stripe",
+                    description: data.error || "No Stripe account found.",
+                });
+            }
+        } catch (error: any) {
+            toast({
+                variant: "destructive",
+                title: "Error",
+                description: "An unexpected error occurred.",
+            });
+        } finally {
+            setIsConnecting(false);
+        }
+    };
 
     return (
         <div className="space-y-8">
@@ -61,10 +253,42 @@ export default function OwnerMachinesPage() {
                     <p className="text-slate-500 mt-1">Monitor and manage your dog wash distribution.</p>
                 </div>
 
-                <Button className="bg-slate-900 hover:bg-slate-800 text-white rounded-xl shadow-lg px-6 font-bold">
-                    <History className="w-4 h-4 mr-2" />
-                    View All Logs
-                </Button>
+                <div className="flex gap-2">
+                    <Dialog open={isRedeemDialogOpen} onOpenChange={setIsRedeemDialogOpen}>
+                        <DialogTrigger asChild>
+                            <Button className="bg-white hover:bg-slate-50 text-slate-700 border border-slate-200 rounded-xl shadow-sm px-4 font-bold">
+                                <Key className="w-4 h-4 mr-2" />
+                                Redeem Voucher
+                            </Button>
+                        </DialogTrigger>
+                        <DialogContent className="rounded-[2rem]">
+                            <DialogHeader>
+                                <DialogTitle>Redeem Service Voucher</DialogTitle>
+                                <DialogDescription>Enter the 6-digit code provided by the customer.</DialogDescription>
+                            </DialogHeader>
+                            <div className="py-4">
+                                <Input
+                                    placeholder="e.g. 882910"
+                                    className="text-center text-3xl tracking-[0.5em] font-black h-20 rounded-2xl border-2 border-slate-100 bg-slate-50 focus:border-teal-500 focus:bg-white transition-all"
+                                    value={redeemCode}
+                                    onChange={(e) => setRedeemCode(e.target.value.replace(/\D/g, '').substring(0, 6))}
+                                />
+                            </div>
+                            <DialogFooter>
+                                <Button onClick={handleRedeem} disabled={redeemCode.length < 6 || isRedeeming} className="w-full h-14 rounded-xl bg-teal-600 hover:bg-teal-700 text-lg font-bold">
+                                    {isRedeeming ? <Loader2 className="animate-spin" /> : "Verify & Activate Machine"}
+                                </Button>
+                            </DialogFooter>
+                        </DialogContent>
+                    </Dialog>
+
+                    <Link href="/dashboard/revenue">
+                        <Button className="bg-slate-900 hover:bg-slate-800 text-white rounded-xl shadow-lg px-6 font-bold">
+                            <HistoryIcon className="w-4 h-4 mr-2" />
+                            View Ledger
+                        </Button>
+                    </Link>
+                </div>
             </div>
 
             <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
@@ -90,16 +314,24 @@ export default function OwnerMachinesPage() {
                                     <div className="w-12 h-12 bg-slate-50 rounded-2xl flex items-center justify-center text-slate-400 group-hover:bg-teal-50 group-hover:text-teal-600 transition-colors">
                                         <Monitor className="w-6 h-6" />
                                     </div>
-                                    {machine.status === "online" ? (
-                                        <Badge className="bg-green-100 text-green-700 hover:bg-green-100 rounded-lg px-2 border-none">
-                                            <span className="w-1.5 h-1.5 bg-green-500 rounded-full mr-1.5" />
-                                            Online
-                                        </Badge>
-                                    ) : (
-                                        <Badge variant="outline" className="text-slate-400 border-slate-200 rounded-lg px-2">
-                                            Offline
-                                        </Badge>
-                                    )}
+                                    {(() => {
+                                        // Dynamic Heartbeat Check
+                                        const lastSyncTime = machine.last_sync ? new Date(machine.last_sync).getTime() : 0;
+                                        const nowTime = new Date().getTime();
+                                        // Consider offline if no sync in last 2 minutes
+                                        const isActuallyOnline = (nowTime - lastSyncTime) < (2 * 60 * 1000);
+
+                                        return isActuallyOnline ? (
+                                            <Badge className="bg-green-100 text-green-700 hover:bg-green-100 rounded-lg px-2 border-none">
+                                                <span className="w-1.5 h-1.5 bg-green-500 rounded-full mr-1.5" />
+                                                Online
+                                            </Badge>
+                                        ) : (
+                                            <Badge variant="outline" className="text-slate-400 border-slate-200 rounded-lg px-2">
+                                                Offline
+                                            </Badge>
+                                        );
+                                    })()}
                                 </div>
 
                                 <h3 className="text-xl font-bold text-slate-900">{machine.name}</h3>
@@ -118,15 +350,71 @@ export default function OwnerMachinesPage() {
                             </div>
 
                             <div className="border-t border-slate-50 bg-slate-50/50 p-4 flex items-center justify-between">
-                                <Link href={`/machine/${machine.id}`} target="_blank">
-                                    <Button variant="ghost" size="sm" className="text-slate-500 font-bold text-xs hover:text-teal-600 transition-colors">
-                                        <QrCode className="w-4 h-4 mr-1.5" />
-                                        View QR Page
+                                <div className="flex -space-x-2">
+                                    {(assignments[machine.id] || []).map((a) => (
+                                        <div
+                                            key={a.id}
+                                            title={`${a.profiles?.full_name || 'Unknown'} (${a.profiles?.email || 'No Email'})`}
+                                            className="w-8 h-8 rounded-full bg-white border-2 border-slate-50 flex items-center justify-center text-[10px] font-bold text-slate-400 group/avatar relative"
+                                        >
+                                            {a.profiles?.full_name?.charAt(0) || '?'}
+                                            <button
+                                                onClick={() => handleRemoveAssignment(a.id)}
+                                                className="absolute -top-1 -right-1 w-4 h-4 bg-red-500 text-white rounded-full hidden group-hover/avatar:flex items-center justify-center scale-75"
+                                            >
+                                                ×
+                                            </button>
+                                        </div>
+                                    ))}
+                                    <Dialog open={assigningMachine?.id === machine.id} onOpenChange={(open) => !open && setAssigningMachine(null)}>
+                                        <DialogTrigger asChild>
+                                            <button
+                                                onClick={() => setAssigningMachine(machine)}
+                                                className="w-8 h-8 rounded-full bg-slate-100 border-2 border-dashed border-slate-200 flex items-center justify-center text-slate-400 hover:bg-slate-200 hover:text-slate-600 transition-colors"
+                                            >
+                                                <Plus className="w-4 h-4" />
+                                            </button>
+                                        </DialogTrigger>
+                                        <DialogContent className="rounded-[2rem] sm:max-w-md">
+                                            <form onSubmit={handleAssignGroomer}>
+                                                <DialogHeader>
+                                                    <DialogTitle>Assign Contractor Groomer</DialogTitle>
+                                                    <DialogDescription>
+                                                        Grant a groomer service access to <strong>{machine.name}</strong>.
+                                                    </DialogDescription>
+                                                </DialogHeader>
+                                                <div className="py-6 space-y-4">
+                                                    <div className="space-y-2">
+                                                        <Label>Groomer Email</Label>
+                                                        <Input
+                                                            placeholder="groomer@example.com"
+                                                            value={groomerEmail}
+                                                            onChange={(e) => setGroomerEmail(e.target.value)}
+                                                            required
+                                                            className="rounded-xl h-12"
+                                                        />
+                                                        <p className="text-[10px] text-slate-400">Groomers must have a PetScrub account to be assigned.</p>
+                                                    </div>
+                                                </div>
+                                                <DialogFooter>
+                                                    <Button type="submit" disabled={isAssigning} className="w-full h-12 rounded-xl bg-slate-900 font-bold">
+                                                        {isAssigning ? <Loader2 className="w-4 h-4 animate-spin" /> : "Confirm Assignment"}
+                                                    </Button>
+                                                </DialogFooter>
+                                            </form>
+                                        </DialogContent>
+                                    </Dialog>
+                                </div>
+                                <div className="flex items-center gap-2">
+                                    <Link href={`/machine/${machine.id}`} target="_blank">
+                                        <Button variant="ghost" size="sm" className="text-slate-500 font-bold text-xs hover:text-teal-600 transition-colors">
+                                            <QrCode className="w-4 h-4" />
+                                        </Button>
+                                    </Link>
+                                    <Button variant="ghost" size="sm" className="text-slate-400 hover:text-slate-900 transition-colors">
+                                        <ChevronRight className="w-5 h-5" />
                                     </Button>
-                                </Link>
-                                <Button variant="ghost" size="sm" className="text-slate-400 hover:text-slate-900 transition-colors">
-                                    <ChevronRight className="w-5 h-5" />
-                                </Button>
+                                </div>
                             </div>
                         </Card>
                     ))
@@ -146,9 +434,26 @@ export default function OwnerMachinesPage() {
                         <p className="text-teal-50 text-xl font-medium max-w-xl">
                             Connect your Stripe account to receive automated payouts from your dog wash fleet. PetScrub handles the split, you get the gold.
                         </p>
-                        <Button className="bg-white text-teal-600 hover:bg-teal-50 h-14 px-10 rounded-2xl text-lg font-black shadow-lg shadow-black/10">
-                            Connect Stripe Account
-                        </Button>
+                        {stripeConnectId ? (
+                            <div className="flex flex-col sm:flex-row gap-3">
+                                <Button
+                                    onClick={handleStripeDashboard}
+                                    disabled={isConnecting}
+                                    className="bg-white text-teal-600 hover:bg-teal-50 h-14 px-10 rounded-2xl text-lg font-black shadow-lg shadow-black/10"
+                                >
+                                    {isConnecting ? <Loader2 className="w-5 h-5 animate-spin" /> : "Open Stripe Dashboard"}
+                                </Button>
+                                <div className="text-sm text-teal-100 font-semibold">Connected</div>
+                            </div>
+                        ) : (
+                            <Button
+                                onClick={handleStripeConnect}
+                                disabled={isConnecting}
+                                className="bg-white text-teal-600 hover:bg-teal-50 h-14 px-10 rounded-2xl text-lg font-black shadow-lg shadow-black/10"
+                            >
+                                {isConnecting ? <Loader2 className="w-5 h-5 animate-spin" /> : "Connect Stripe Account"}
+                            </Button>
+                        )}
                     </div>
 
                     <div className="bg-white/10 backdrop-blur-xl border border-white/20 p-8 rounded-[2rem] w-full max-w-sm">

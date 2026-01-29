@@ -1,5 +1,6 @@
 "use client";
 
+import Link from "next/link";
 import {
     Bell,
     Search,
@@ -54,10 +55,10 @@ export function TopBar({ profile }: TopBarProps) {
             </div>
 
             <div className="flex items-center gap-2 md:gap-4">
-                <Button variant="ghost" size="icon" className="relative text-slate-500 rounded-xl hover:bg-slate-50">
+                {/* <Button variant="ghost" size="icon" className="relative text-slate-500 rounded-xl hover:bg-slate-50">
                     <Bell className="w-5 h-5" />
                     <span className="absolute top-2 right-2 w-2 h-2 bg-red-500 rounded-full border-2 border-white" />
-                </Button>
+                </Button> */}
 
                 <div className="h-8 w-[1px] bg-slate-200 mx-2 hidden md:block" />
 
@@ -69,7 +70,7 @@ export function TopBar({ profile }: TopBarProps) {
                                 <p className="text-[10px] font-bold text-teal-600 uppercase tracking-wider mt-1">{profile?.role}</p>
                             </div>
                             <Avatar className="h-9 w-9 rounded-xl border border-slate-200">
-                                <AvatarImage src={`https://i.pravatar.cc/100?u=${profile?.id}`} />
+                                <AvatarImage src={profile?.avatar_url || `https://api.dicebear.com/7.x/avataaars/svg?seed=${profile?.id}`} />
                                 <AvatarFallback className="bg-teal-100 text-teal-700 font-bold">
                                     {profile?.full_name?.charAt(0) || "U"}
                                 </AvatarFallback>
@@ -80,17 +81,25 @@ export function TopBar({ profile }: TopBarProps) {
                     <DropdownMenuContent className="w-56 rounded-2xl mt-2 mr-4 shadow-xl border-slate-100 p-2" align="end">
                         <DropdownMenuLabel className="px-3 py-2 text-xs font-bold text-slate-400 uppercase tracking-widest">My Account</DropdownMenuLabel>
                         <DropdownMenuSeparator className="bg-slate-50" />
-                        <DropdownMenuItem className="rounded-xl px-3 py-2.5 cursor-pointer focus:bg-slate-50 focus:text-slate-900 gap-3">
-                            <User className="w-4 h-4" />
-                            Profile
+                        <DropdownMenuItem asChild className="rounded-xl px-3 py-2.5 cursor-pointer focus:bg-slate-50 focus:text-slate-900 gap-3">
+                            <Link href="/dashboard/profile" className="flex items-center gap-3 w-full">
+                                <User className="w-4 h-4" />
+                                Profile
+                            </Link>
                         </DropdownMenuItem>
-                        <DropdownMenuItem className="rounded-xl px-3 py-2.5 cursor-pointer focus:bg-slate-50 focus:text-slate-900 gap-3">
-                            <CreditCard className="w-4 h-4" />
-                            Subscription
-                        </DropdownMenuItem>
-                        <DropdownMenuItem className="rounded-xl px-3 py-2.5 cursor-pointer focus:bg-slate-50 focus:text-slate-900 gap-3">
-                            <Settings className="w-4 h-4" />
-                            Settings
+                        {profile?.role === 'owner' && (
+                            <DropdownMenuItem asChild className="rounded-xl px-3 py-2.5 cursor-pointer focus:bg-slate-50 focus:text-slate-900 gap-3">
+                                {/* <Link href="/dashboard/owner/subscription" className="flex items-center gap-3 w-full">
+                                    <CreditCard className="w-4 h-4" />
+                                    Subscription
+                                </Link> */}
+                            </DropdownMenuItem>
+                        )}
+                        <DropdownMenuItem asChild className="rounded-xl px-3 py-2.5 cursor-pointer focus:bg-slate-50 focus:text-slate-900 gap-3">
+                            <Link href="/dashboard/settings" className="flex items-center gap-3 w-full">
+                                <Settings className="w-4 h-4" />
+                                Settings
+                            </Link>
                         </DropdownMenuItem>
                         <DropdownMenuSeparator className="bg-slate-50" />
                         <DropdownMenuItem

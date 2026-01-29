@@ -18,6 +18,8 @@ export interface Database {
                     credits_available: number
                     credits_reserved: number
                     stripe_connect_id: string | null
+                    avatar_url: string | null
+                    stripe_customer_id: string | null
                     created_at: string
                     updated_at: string
                 }
@@ -29,6 +31,8 @@ export interface Database {
                     credits_available?: number
                     credits_reserved?: number
                     stripe_connect_id?: string | null
+                    avatar_url?: string | null
+                    stripe_customer_id?: string | null
                     created_at?: string
                     updated_at?: string
                 }
@@ -40,6 +44,8 @@ export interface Database {
                     credits_available?: number
                     credits_reserved?: number
                     stripe_connect_id?: string | null
+                    avatar_url?: string | null
+                    stripe_customer_id?: string | null
                     created_at?: string
                     updated_at?: string
                 }
@@ -54,6 +60,7 @@ export interface Database {
                     active_until: string | null
                     price_self_serve: number
                     price_service: number
+                    soap_level: number
                     qr_code_url: string | null
                     last_sync: string | null
                     created_at: string
@@ -67,6 +74,7 @@ export interface Database {
                     active_until?: string | null
                     price_self_serve?: number
                     price_service?: number
+                    soap_level?: number
                     qr_code_url?: string | null
                     last_sync?: string | null
                     created_at?: string
@@ -80,6 +88,7 @@ export interface Database {
                     active_until?: string | null
                     price_self_serve?: number
                     price_service?: number
+                    soap_level?: number
                     qr_code_url?: string | null
                     last_sync?: string | null
                     created_at?: string

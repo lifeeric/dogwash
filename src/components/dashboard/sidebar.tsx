@@ -12,7 +12,9 @@ import {
     BarChart3,
     LogOut,
     PlusCircle,
-    Key
+    Key,
+    User,
+    CreditCard
 } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { createClient } from "@/lib/supabase/client";
@@ -38,7 +40,7 @@ export function Sidebar({ role }: SidebarProps) {
             title: "Dashboard",
             icon: LayoutDashboard,
             href: "/dashboard",
-            roles: ["admin", "owner", "contractor", "customer"],
+            roles: ["admin", "owner", "contractor"],
         },
         {
             title: "Fleet Management",
@@ -73,20 +75,32 @@ export function Sidebar({ role }: SidebarProps) {
         {
             title: "Audit Logs",
             icon: History,
-            href: "/dashboard/logs",
-            roles: ["admin", "owner"],
+            href: "/dashboard/admin/logs",
+            roles: ["admin"],
         },
         {
             title: "Device Keys",
             icon: Key,
-            href: "/dashboard/admin/keys",
+            href: "/dashboard/admin/machines",
             roles: ["admin"],
         },
+        {
+            title: "Profile",
+            icon: User,
+            href: "/dashboard/profile",
+            roles: ["admin", "owner", "contractor"],
+        },
+        // {
+        //     title: "Subscription",
+        //     icon: CreditCard,
+        //     href: "/dashboard/owner/subscription",
+        //     roles: ["owner"],
+        // },
         {
             title: "Settings",
             icon: Settings,
             href: "/dashboard/settings",
-            roles: ["admin", "owner", "contractor", "customer"],
+            roles: ["admin", "owner", "contractor"],
         },
     ];
 

@@ -10,27 +10,42 @@ export async function getUserProfile(): Promise<Profile | null> {
     data: { user },
     error: authError,
   } = await supabase.auth.getUser();
-  console.log(`[Server Utils Debug] getUser result:`, {
-    userId: user?.id,
-    authError: authError?.message,
-  });
 
   if (!user) {
-    console.log(`[Server Utils Debug] No user found in server component.`);
+    console.log(`[Auth Utils] No user found.`);
     return null;
   }
 
-  const { data: profile, error: dbError } = await supabase
+  // Attempt to fetch profile
+  let { data: profile, error: dbError } = await supabase
     .from("profiles")
     .select("*")
     .eq("id", user.id)
     .single();
 
-  console.log(`[Server Utils Debug] Profile fetch result:`, {
-    found: !!profile,
-    error: dbError?.message,
-    code: dbError?.code,
-  });
+  // Failsafe: If profile is missing but user exists, create it
+  if (dbError && dbError.code === 'PGRST116') {
+    console.log(`[Auth Utils] Profile missing for user ${user.id}. Creating default profile...`);
+    const { data: newProfile, error: insertError } = await supabase
+      .from("profiles")
+      .insert({
+        id: user.id,
+        email: user.email!,
+        role: (user.app_metadata?.role as any) || 'customer',
+        full_name: user.user_metadata?.full_name || user.email?.split('@')[0] || 'User'
+      } as any)
+      .select()
+      .single();
+
+    if (insertError) {
+      console.error(`[Auth Utils] Failed to auto-create profile:`, insertError.message);
+      return null;
+    }
+    profile = newProfile;
+  } else if (dbError) {
+    console.error(`[Auth Utils] Profile fetch error:`, dbError.message);
+    return null;
+  }
 
   return profile as Profile | null;
 }

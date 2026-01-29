@@ -10,7 +10,7 @@ const stripe = new Stripe(process.env.STRIPE_SECRET_KEY!, {
 
 const supabaseUrl = process.env.NEXT_PUBLIC_SUPABASE_URL!;
 const supabaseServiceKey = process.env.SUPABASE_SERVICE_ROLE_KEY!;
-const supabase = createClient<Database>(supabaseUrl, supabaseServiceKey);
+const supabaseAdmin = createClient<Database>(supabaseUrl, supabaseServiceKey);
 
 const webhookSecret = process.env.STRIPE_WEBHOOK_SECRET!;
 
@@ -23,64 +23,102 @@ export async function POST(request: Request) {
     try {
         event = stripe.webhooks.constructEvent(body, signature, webhookSecret);
     } catch (error: any) {
+        console.error(`[Webhook] Signature verification failed: ${error.message}`);
         return NextResponse.json({ error: `Webhook Error: ${error.message}` }, { status: 400 });
     }
 
     if (event.type === "checkout.session.completed") {
+        console.log('[Webhook] ===== CHECKOUT SESSION COMPLETED =====');
         const session = event.data.object as Stripe.Checkout.Session;
-        const { machine_id, service_type, customer_email } = session.metadata || {};
+        console.log('[Webhook] Session ID:', session.id);
+        const { machine_id, service_type, customer_email, direct_activate } = session.metadata || {};
+        console.log('[Webhook] Metadata:', { machine_id, service_type, customer_email, direct_activate });
 
-        if (machine_id && service_type) {
-            // 1. Activate Machine
-            if (service_type === "self_serve") {
-                const activeUntil = new Date();
-                activeUntil.setMinutes(activeUntil.getMinutes() + 15); // 15 mins activation
+        if (!machine_id || !service_type) {
+            console.error("[Webhook] Missing metadata in Stripe session");
+            return NextResponse.json({ error: "Missing metadata" }, { status: 400 });
+        }
 
-                const { error: updateError } = await supabase
-                    .from("machines")
-                    .update({
-                        active_until: activeUntil.toISOString(),
-                        status: "online"
-                    } as any)
-                    .eq("id", machine_id);
+        // Fetch Machine Details to get Owner ID
+        const { data: machineData, error: machineError } = await supabaseAdmin
+            .from("machines")
+            .select("name, owner_id")
+            .eq("id", machine_id)
+            .single();
 
-                if (updateError) console.error("Activation Error:", updateError);
+        if (machineError || !machineData) {
+            console.error(`[Webhook] Machine ${machine_id} not found: ${machineError?.message}`);
+            return NextResponse.json({ error: "Machine not found" }, { status: 404 });
+        }
 
-                // 2. Log Action
-                await supabase.from("device_logs").insert({
-                    machine_id: machine_id,
-                    action_type: "SELF_SERVE",
-                    amount_charged: session.amount_total ? session.amount_total / 100 : 0,
-                    metadata: { stripe_session_id: session.id }
-                } as any);
-            } else if (service_type === "done_for_you") {
-                // Generate 6-digit service code
-                const code = Math.floor(100000 + Math.random() * 900000).toString();
+        const machine = machineData as { name: string; owner_id: string };
+        console.log(`[Webhook] Processing ${service_type} for machine ${machine.name}`);
 
-                let creatorId = null;
-                if (customer_email) {
-                    const { data: userProfile } = await supabase
-                        .from("profiles")
-                        .select("id")
-                        .eq("email", customer_email)
-                        .single();
-                    if (userProfile) creatorId = (userProfile as any).id;
-                }
+        // 1. Resolve Profile and Handle Credits
+        let payerId = null;
+        if (customer_email) {
+            const { data: profile } = await supabaseAdmin
+                .from("profiles")
+                .select("id, credits_available")
+                .eq("email", customer_email)
+                .single();
 
-                await supabase.from("service_codes").insert({
-                    code: code,
-                    machine_id: machine_id,
-                    creator_id: creatorId,
-                    amount_credits: 35
-                } as any);
+            if (profile) {
+                payerId = profile.id;
 
-                // 2. Log Action
-                await supabase.from("device_logs").insert({
-                    machine_id: machine_id,
-                    action_type: "VOUCHER_REDEEM",
-                    metadata: { stripe_session_id: session.id, generated_code: code }
-                } as any);
+                // Add 1 Credit to account (Every purchase grants a credit)
+                await supabaseAdmin
+                    .from("profiles")
+                    .update({ credits_available: (profile.credits_available || 0) + 1 } as any)
+                    .eq("id", profile.id);
             }
+        }
+
+        // 2. Generate Voucher Code for ALL Purchases (Universal Flow)
+        console.log('[Webhook] ===== GENERATING VOUCHER CODE =====');
+        // Every payment now gets a voucher code that can be used immediately or saved for later
+        const voucherCode = Math.floor(100000 + Math.random() * 900000).toString();
+        const serviceAmount = service_type === "self_serve" ? 15 : 35;
+        console.log('[Webhook] Generated voucher code:', voucherCode, 'Amount:', serviceAmount);
+
+        console.log('[Webhook] Inserting service code into database...');
+        const { error: serviceCodeError } = await supabaseAdmin.from("service_codes").insert({
+            code: voucherCode,
+            machine_id: machine_id,
+            creator_id: payerId,
+            amount_credits: serviceAmount,
+            status: "pending"
+        } as any);
+
+        if (serviceCodeError) {
+            console.error('[Webhook] ERROR inserting service code:', serviceCodeError);
+        } else {
+            console.log('[Webhook] ✓ Service code inserted successfully');
+        }
+
+        // 3. Record Professional Transaction Ledger (with voucher code)
+        console.log('[Webhook] Creating transaction record with voucher code...');
+        const amountTotal = session.amount_total ? session.amount_total / 100 : (service_type === "self_serve" ? 15 : 35);
+        const platformFeePercent = parseInt(process.env.STRIPE_PLATFORM_FEE_PERCENT || "20");
+        const amountPlatformFee = amountTotal * (platformFeePercent / 100);
+        const amountOwnerNet = amountTotal - amountPlatformFee;
+
+        const { error: transactionError } = await supabaseAdmin.from("transactions").insert({
+            machine_id,
+            owner_id: machine.owner_id,
+            payer_id: payerId,
+            stripe_session_id: session.id,
+            amount_total: amountTotal,
+            amount_platform_fee: amountPlatformFee,
+            amount_owner_net: amountOwnerNet,
+            currency: session.currency || 'usd',
+            status: 'completed'
+        } as any);
+
+        if (transactionError) {
+            console.error('[Webhook] ERROR creating transaction:', transactionError);
+        } else {
+            console.log('[Webhook] ✓ Transaction created with voucher code:', voucherCode);
         }
     }
 

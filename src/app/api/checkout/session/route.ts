@@ -9,26 +9,27 @@ const stripe = new Stripe(process.env.STRIPE_SECRET_KEY!, {
 
 const supabaseUrl = process.env.NEXT_PUBLIC_SUPABASE_URL!;
 const supabaseServiceKey = process.env.SUPABASE_SERVICE_ROLE_KEY!;
-const supabase = createClient<Database>(supabaseUrl, supabaseServiceKey);
+const supabaseAdmin = createClient<Database>(supabaseUrl, supabaseServiceKey);
 
 export async function POST(request: Request) {
     try {
-        const { machine_id, service_type, customer_email } = await request.json();
+        const { machine_id, service_type, customer_email, direct_activate = true } = await request.json();
 
         // 1. Fetch machine and owner details
-        const { data: machine, error: machineError } = await supabase
+        const { data: machineData, error: machineError } = await supabaseAdmin
             .from("machines")
             .select(`
-        *,
-        profiles:owner_id (stripe_connect_id)
-      `)
+                id, name, price_self_serve, price_service, owner_id,
+                profiles:owner_id (stripe_connect_id)
+            `)
             .eq("id", machine_id)
             .single();
 
-        if (machineError || !machine) {
+        if (machineError || !machineData) {
             return NextResponse.json({ error: "Machine not found" }, { status: 404 });
         }
 
+        const machine = machineData as any;
         const price = (service_type === "self_serve" ? machine.price_self_serve : machine.price_service) || 0;
         const owner = machine.profiles as any;
 
@@ -41,7 +42,9 @@ export async function POST(request: Request) {
                         currency: "usd",
                         product_data: {
                             name: `${machine.name} - ${service_type === "self_serve" ? "Self-Service Wash" : "Done-For-You Service"}`,
-                            description: `Activation for ${machine.name} unit.`,
+                            description: direct_activate
+                                ? `Instant activation for ${machine.name}.`
+                                : `Adding 1 Wash Credit to account for ${machine.name}.`,
                         },
                         unit_amount: price * 100, // Stripe uses cents
                     },
@@ -53,6 +56,7 @@ export async function POST(request: Request) {
                 machine_id: machine.id,
                 service_type,
                 customer_email,
+                direct_activate: direct_activate.toString(),
             },
             success_url: `${process.env.NEXT_PUBLIC_APP_URL}/success?session_id={CHECKOUT_SESSION_ID}`,
             cancel_url: `${process.env.NEXT_PUBLIC_APP_URL}/machine/${machine.id}`,
@@ -60,7 +64,21 @@ export async function POST(request: Request) {
 
         // 3. Handle split payment if owner connected to Stripe
         if (owner?.stripe_connect_id) {
-            // Calculate application fee (e.g. 20%)
+            const account = await stripe.accounts.retrieve(owner.stripe_connect_id);
+            if ((account as Stripe.DeletedAccount).deleted) {
+                return NextResponse.json({ error: "Owner Stripe account is no longer available." }, { status: 400 });
+            }
+
+            const stripeAccount = account as Stripe.Account;
+            const transfersActive = stripeAccount.capabilities?.transfers === "active";
+            const payoutsEnabled = stripeAccount.payouts_enabled === true;
+
+            if (!transfersActive || !payoutsEnabled) {
+                return NextResponse.json({
+                    error: "Owner Stripe account isn't ready for transfers. Please complete Stripe onboarding to enable payouts."
+                }, { status: 400 });
+            }
+
             const platformFeePercent = parseInt(process.env.STRIPE_PLATFORM_FEE_PERCENT || "20");
             const applicationFeeAmount = Math.floor(price * 100 * (platformFeePercent / 100));
 

@@ -28,12 +28,14 @@ import {
     Key,
     QrCode,
     Loader2,
-    RefreshCw
+    RefreshCw,
+    Download
 } from "lucide-react";
 import { Badge } from "@/components/ui/badge";
 import { createClient } from "@/lib/supabase/client";
 import { Database } from "@/types/database.types";
 import { useToast } from "@/hooks/use-toast";
+import QRCode from "qrcode";
 
 type MachineWithProfile = Database['public']['Tables']['machines']['Row'] & {
     profiles: {
@@ -105,11 +107,11 @@ export default function AdminMachinesPage() {
                 .from("machines")
                 .insert({
                     name: newMachine.name,
-                    owner_id: owner.id,
+                    owner_id: (owner as any).id,
                     price_self_serve: newMachine.price_self_serve,
                     price_service: newMachine.price_service,
                     status: "offline"
-                })
+                } as any)
                 .select()
                 .single();
 
@@ -121,9 +123,9 @@ export default function AdminMachinesPage() {
                 await supabase
                     .from("device_keys")
                     .insert({
-                        machine_id: machine.id,
+                        machine_id: (machine as any).id,
                         key_value: keyValue
-                    });
+                    } as any);
 
                 toast({ title: "Success", description: "Machine provisioned successfully!" });
                 fetchMachines();
@@ -132,6 +134,81 @@ export default function AdminMachinesPage() {
         } catch (err) {
             toast({ variant: "destructive", title: "Error", description: "An unexpected error occurred." });
             setIsCreating(false);
+        }
+    };
+
+    const [selectedKeyMachine, setSelectedKeyMachine] = useState<MachineWithProfile | null>(null);
+    const [machineKey, setMachineKey] = useState<string | null>(null);
+    const [isKeyLoading, setIsKeyLoading] = useState(false);
+    const [isKeyDialogOpen, setIsKeyDialogOpen] = useState(false);
+
+    const handleViewKey = async (machine: MachineWithProfile) => {
+        setSelectedKeyMachine(machine);
+        setIsKeyDialogOpen(true);
+        setIsKeyLoading(true);
+        setMachineKey(null);
+
+        try {
+            const response = await fetch(`/api/admin/device-key?machineId=${machine.id}`);
+            const data = await response.json();
+            if (data.key) {
+                setMachineKey(data.key);
+            } else {
+                toast({ variant: "destructive", title: "Key Error", description: data.error || "Failed to fetch key." });
+            }
+        } catch (err) {
+            toast({ variant: "destructive", title: "Error", description: "Could not connect to API." });
+        } finally {
+            setIsKeyLoading(false);
+        }
+    };
+
+    const handleRotateKey = async () => {
+        if (!selectedKeyMachine || !confirm("Are you sure? This will immediately disconnect the device using the old key.")) return;
+
+        setIsKeyLoading(true);
+        try {
+            const response = await fetch("/api/admin/device-key", {
+                method: "POST",
+                headers: { "Content-Type": "application/json" },
+                body: JSON.stringify({ machineId: selectedKeyMachine.id }),
+            });
+            const data = await response.json();
+            if (data.key) {
+                setMachineKey(data.key);
+                toast({ title: "Key Rotated", description: "New API key generated successfully." });
+            } else {
+                toast({ variant: "destructive", title: "Rotation Failed", description: data.error });
+            }
+        } catch (err) {
+            toast({ variant: "destructive", title: "Error", description: "Could not rotate key." });
+        } finally {
+            setIsKeyLoading(false);
+        }
+    };
+
+    // QR Code Dialog State
+    const [selectedQrMachine, setSelectedQrMachine] = useState<MachineWithProfile | null>(null);
+    const [qrDataUrl, setQrDataUrl] = useState<string | null>(null);
+    const [isQrDialogOpen, setIsQrDialogOpen] = useState(false);
+
+    const handleViewQr = async (machine: MachineWithProfile) => {
+        setSelectedQrMachine(machine);
+        setIsQrDialogOpen(true);
+        try {
+            const baseUrl = typeof window !== "undefined" ? window.location.origin : "";
+            const machineUrl = `${baseUrl}/machine/${machine.id}`;
+            const url = await QRCode.toDataURL(machineUrl, {
+                width: 400,
+                margin: 2,
+                color: {
+                    dark: "#0f172a",
+                    light: "#ffffff"
+                }
+            });
+            setQrDataUrl(url);
+        } catch (err) {
+            toast({ variant: "destructive", title: "QR Error", description: "Failed to generate QR code." });
         }
     };
 
@@ -280,10 +357,20 @@ export default function AdminMachinesPage() {
                                     </TableCell>
                                     <TableCell className="text-right pr-8">
                                         <div className="flex items-center justify-end gap-2">
-                                            <Button variant="ghost" size="icon" className="text-slate-400 hover:text-teal-600 rounded-xl hover:bg-teal-50">
+                                            <Button
+                                                variant="ghost"
+                                                size="icon"
+                                                onClick={() => handleViewKey(machine)}
+                                                className="text-slate-400 hover:text-teal-600 rounded-xl hover:bg-teal-50"
+                                            >
                                                 <Key className="w-4 h-4" />
                                             </Button>
-                                            <Button variant="ghost" size="icon" className="text-slate-400 hover:text-blue-600 rounded-xl hover:bg-blue-50">
+                                            <Button
+                                                variant="ghost"
+                                                size="icon"
+                                                onClick={() => handleViewQr(machine)}
+                                                className="text-slate-400 hover:text-blue-600 rounded-xl hover:bg-blue-50"
+                                            >
                                                 <QrCode className="w-4 h-4" />
                                             </Button>
                                             <Button variant="ghost" size="icon" className="text-slate-400 hover:text-red-600 rounded-xl hover:bg-red-50">
@@ -297,6 +384,102 @@ export default function AdminMachinesPage() {
                     </Table>
                 )}
             </div>
+
+            {/* Device Key Dialog */}
+            <Dialog open={isKeyDialogOpen} onOpenChange={setIsKeyDialogOpen}>
+                <DialogContent className="rounded-[2rem] sm:max-w-[425px]">
+                    <DialogHeader>
+                        <DialogTitle className="text-2xl font-bold">Device API Key</DialogTitle>
+                        <DialogDescription>
+                            Use this key to authenticate the physical ESP32 for <strong>{selectedKeyMachine?.name}</strong>.
+                        </DialogDescription>
+                    </DialogHeader>
+
+                    <div className="py-6">
+                        <Label className="text-xs font-bold uppercase text-slate-400 tracking-widest">Active API Key (x-device-key)</Label>
+                        <div className="mt-2 p-4 bg-slate-900 rounded-xl font-mono text-sm text-teal-400 break-all relative group">
+                            {isKeyLoading ? (
+                                <div className="flex items-center gap-2 text-slate-500">
+                                    <Loader2 className="w-4 h-4 animate-spin" />
+                                    Fetching secure key...
+                                </div>
+                            ) : (
+                                machineKey || "No active key found"
+                            )}
+                        </div>
+                        <p className="text-[10px] text-slate-400 mt-3 italic">
+                            Keep this key secret. Any device with this key can control the machine.
+                        </p>
+                    </div>
+
+                    <DialogFooter className="flex flex-col sm:flex-row gap-3">
+                        <Button
+                            variant="outline"
+                            onClick={() => setIsKeyDialogOpen(false)}
+                            className="rounded-xl h-12 flex-1"
+                        >
+                            Close
+                        </Button>
+                        <Button
+                            variant="destructive"
+                            onClick={handleRotateKey}
+                            disabled={isKeyLoading}
+                            className="rounded-xl h-12 flex-1 font-bold"
+                        >
+                            {isKeyLoading ? <Loader2 className="w-4 h-4 animate-spin" /> : <><RefreshCw className="w-4 h-4 mr-2" /> Rotate Key</>}
+                        </Button>
+                    </DialogFooter>
+                </DialogContent>
+            </Dialog>
+
+            {/* QR Code Dialog */}
+            <Dialog open={isQrDialogOpen} onOpenChange={setIsQrDialogOpen}>
+                <DialogContent className="rounded-[2rem] sm:max-w-[425px]">
+                    <DialogHeader>
+                        <DialogTitle className="text-2xl font-bold">Activation QR Code</DialogTitle>
+                        <DialogDescription>
+                            Scan this code with a smartphone to activate <strong>{selectedQrMachine?.name}</strong>.
+                        </DialogDescription>
+                    </DialogHeader>
+
+                    <div className="py-8 flex flex-col items-center justify-center">
+                        <div className="p-4 bg-white rounded-[2rem] shadow-inner border border-slate-100">
+                            {qrDataUrl ? (
+                                <img
+                                    src={qrDataUrl}
+                                    alt="Machine activation QR code"
+                                    className="w-64 h-64 rounded-xl"
+                                />
+                            ) : (
+                                <div className="w-64 h-64 flex items-center justify-center text-slate-400">
+                                    <Loader2 className="w-10 h-10 animate-spin" />
+                                </div>
+                            )}
+                        </div>
+                        <p className="mt-6 text-sm font-bold text-slate-900 truncate max-w-full px-4">
+                            ID: {selectedQrMachine?.id}
+                        </p>
+                        <p className="text-[10px] text-slate-400 uppercase font-bold tracking-widest mt-1">
+                            Physical Machine Tag Required
+                        </p>
+                    </div>
+
+                    <DialogFooter>
+                        <Button
+                            onClick={() => {
+                                const link = document.createElement('a');
+                                link.download = `QR-${selectedQrMachine?.name}.png`;
+                                link.href = qrDataUrl || '';
+                                link.click();
+                            }}
+                            className="w-full bg-slate-900 hover:bg-black text-white rounded-xl h-12 font-bold"
+                        >
+                            <Download className="w-4 h-4 mr-2" />
+                            Download QR Image
+                        </Button>
+                    </DialogFooter>
+                </DialogContent>
+            </Dialog>
         </div>
     );
 }
