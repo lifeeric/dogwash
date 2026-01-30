@@ -20,9 +20,12 @@ import { useRouter } from "next/navigation";
 
 interface SidebarProps {
     role: "admin" | "owner" | "contractor" | "customer";
+    mobile?: boolean;
+    onNavigate?: () => void;
+    className?: string;
 }
 
-export function Sidebar({ role }: SidebarProps) {
+export function Sidebar({ role, mobile = false, onNavigate, className }: SidebarProps) {
     const pathname = usePathname();
     const supabase = createClient();
     const router = useRouter();
@@ -105,7 +108,14 @@ export function Sidebar({ role }: SidebarProps) {
     const filteredItems = menuItems.filter((item) => item.roles.includes(role));
 
     return (
-        <aside className="w-64 bg-slate-900 text-slate-300 flex flex-col hidden lg:flex">
+        <aside
+            className={cn(
+                mobile
+                    ? "w-72 max-w-[80vw] bg-slate-900 text-slate-300 flex flex-col"
+                    : "w-64 bg-slate-900 text-slate-300 flex flex-col hidden lg:flex",
+                className
+            )}
+        >
             <div className="p-6">
                 <Link href="/dashboard" className="flex items-center gap-3">
                     <div className="w-10 h-10 bg-teal-600 rounded-xl flex items-center justify-center shadow-lg shadow-teal-600/20">
@@ -122,6 +132,7 @@ export function Sidebar({ role }: SidebarProps) {
                         <Link
                             key={item.href}
                             href={item.href}
+                            onClick={onNavigate}
                             className={cn(
                                 "flex items-center gap-3 px-4 py-3 rounded-xl transition-all duration-200 group",
                                 isActive

@@ -26,9 +26,10 @@ import { Database } from "@/types/database.types";
 
 interface TopBarProps {
     profile: Database["public"]["Tables"]["profiles"]["Row"] | null;
+    onMenuClick?: () => void;
 }
 
-export function TopBar({ profile }: TopBarProps) {
+export function TopBar({ profile, onMenuClick }: TopBarProps) {
     const supabase = createClient();
     const router = useRouter();
 
@@ -41,7 +42,14 @@ export function TopBar({ profile }: TopBarProps) {
     return (
         <header className="h-16 bg-white border-b border-slate-200 flex items-center justify-between px-4 md:px-8 z-40">
             <div className="flex items-center gap-4 flex-1">
-                <Button variant="ghost" size="icon" className="lg:hidden">
+                <Button
+                    variant="ghost"
+                    size="icon"
+                    type="button"
+                    className="lg:hidden"
+                    onClick={onMenuClick}
+                    aria-label="Open menu"
+                >
                     <Menu className="w-5 h-5" />
                 </Button>
                 <div className="relative max-w-md w-full hidden md:block">
