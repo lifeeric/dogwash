@@ -11,10 +11,8 @@ import {
     Settings,
     BarChart3,
     LogOut,
-    PlusCircle,
     Key,
-    User,
-    CreditCard
+    User
 } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { createClient } from "@/lib/supabase/client";

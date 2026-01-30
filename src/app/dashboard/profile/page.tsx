@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, useEffect, useRef } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { createClient } from "@/lib/supabase/client";
 import {
     User,
@@ -15,13 +15,14 @@ import {
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
-import { Card, CardContent, CardDescription, CardHeader, CardTitle, CardFooter } from "@/components/ui/card";
+import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { useToast } from "@/hooks/use-toast";
 import { Badge } from "@/components/ui/badge";
 import Image from "next/image";
+import { Database } from "@/types/database.types";
 
 export default function ProfilePage() {
-    const [profile, setProfile] = useState<any>(null);
+    const [profile, setProfile] = useState<Database["public"]["Tables"]["profiles"]["Row"] | null>(null);
     const [isLoading, setIsLoading] = useState(true);
     const [isSaving, setIsSaving] = useState(false);
     const [isUploading, setIsUploading] = useState(false);
@@ -29,7 +30,7 @@ export default function ProfilePage() {
     const supabase = createClient();
     const { toast } = useToast();
 
-    const fetchProfile = async () => {
+    const fetchProfile = useCallback(async () => {
         const { data: { user } } = await supabase.auth.getUser();
         if (!user) return;
 
@@ -45,28 +46,31 @@ export default function ProfilePage() {
             setProfile(data);
         }
         setIsLoading(false);
-    };
+    }, [supabase, toast]);
 
     useEffect(() => {
         fetchProfile();
-    }, []);
+    }, [fetchProfile]);
 
     const handleUpdateProfile = async (e: React.FormEvent) => {
         e.preventDefault();
+        if (!profile) return;
         setIsSaving(true);
         try {
+            const updatePayload: Database["public"]["Tables"]["profiles"]["Update"] = {
+                full_name: profile.full_name,
+                updated_at: new Date().toISOString()
+            };
             const { error } = await supabase
                 .from("profiles")
-                .update({
-                    full_name: profile.full_name,
-                    updated_at: new Date().toISOString()
-                } as any)
+                .update(updatePayload)
                 .eq("id", profile.id);
 
             if (error) throw error;
             toast({ title: "Profile Updated", description: "Your changes have been saved successfully." });
-        } catch (error: any) {
-            toast({ variant: "destructive", title: "Update Failed", description: error.message });
+        } catch (error: unknown) {
+            const message = error instanceof Error ? error.message : "Unknown error";
+            toast({ variant: "destructive", title: "Update Failed", description: message });
         } finally {
             setIsSaving(false);
         }
@@ -74,7 +78,7 @@ export default function ProfilePage() {
 
     const handleAvatarUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
         const file = e.target.files?.[0];
-        if (!file) return;
+        if (!file || !profile) return;
 
         setIsUploading(true);
         try {
@@ -93,29 +97,32 @@ export default function ProfilePage() {
 
             const { error: updateError } = await supabase
                 .from("profiles")
-                .update({ avatar_url: publicUrl } as any)
+                .update({ avatar_url: publicUrl })
                 .eq("id", profile.id);
 
             if (updateError) throw updateError;
 
             setProfile({ ...profile, avatar_url: publicUrl });
             toast({ title: "Avatar Updated", description: "Your new profile picture is live." });
-        } catch (error: any) {
-            toast({ variant: "destructive", title: "Upload Failed", description: error.message });
+        } catch (error: unknown) {
+            const message = error instanceof Error ? error.message : "Unknown error";
+            toast({ variant: "destructive", title: "Upload Failed", description: message });
         } finally {
             setIsUploading(false);
         }
     };
 
     const handlePasswordReset = async () => {
+        if (!profile) return;
         try {
             const { error } = await supabase.auth.resetPasswordForEmail(profile.email, {
                 redirectTo: `${window.location.origin}/dashboard/settings?reset=true`,
             });
             if (error) throw error;
             toast({ title: "Reset Email Sent", description: "Check your inbox for a magic link to change your password." });
-        } catch (error: any) {
-            toast({ variant: "destructive", title: "Reset Failed", description: error.message });
+        } catch (error: unknown) {
+            const message = error instanceof Error ? error.message : "Unknown error";
+            toast({ variant: "destructive", title: "Reset Failed", description: message });
         }
     };
 
@@ -123,6 +130,14 @@ export default function ProfilePage() {
         return (
             <div className="flex h-96 items-center justify-center">
                 <Loader2 className="w-8 h-8 animate-spin text-teal-600" />
+            </div>
+        );
+    }
+
+    if (!profile) {
+        return (
+            <div className="flex h-96 items-center justify-center text-slate-400">
+                Unable to load profile.
             </div>
         );
     }
@@ -248,7 +263,7 @@ export default function ProfilePage() {
                                 <AlertCircle className="w-8 h-8 text-slate-400" />
                                 <div className="flex-1">
                                     <p className="font-bold text-slate-900">Change Password</p>
-                                    <p className="text-xs text-slate-500">We'll send you a secure link to reset your password.</p>
+                                    <p className="text-xs text-slate-500">We&apos;ll send you a secure link to reset your password.</p>
                                 </div>
                                 <Button
                                     variant="outline"

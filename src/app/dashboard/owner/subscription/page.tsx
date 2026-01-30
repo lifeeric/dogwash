@@ -19,7 +19,7 @@ import { useToast } from "@/hooks/use-toast";
 export default function SubscriptionPage() {
     const { toast } = useToast();
     const [isLoading, setIsLoading] = useState(false);
-    const [currentPlan, setCurrentPlan] = useState("Gold"); // Simulation
+    const [currentPlan] = useState("Gold"); // Simulation
 
     const handleManageBilling = async () => {
         setIsLoading(true);
@@ -31,8 +31,9 @@ export default function SubscriptionPage() {
             } else {
                 throw new Error(data.error || "Failed to load portal");
             }
-        } catch (error: any) {
-            toast({ variant: "destructive", title: "Billing Error", description: error.message });
+        } catch (error: unknown) {
+            const message = error instanceof Error ? error.message : "Unknown error";
+            toast({ variant: "destructive", title: "Billing Error", description: message });
         } finally {
             setIsLoading(false);
         }

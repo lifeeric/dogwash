@@ -49,6 +49,7 @@ export interface Database {
                     created_at?: string
                     updated_at?: string
                 }
+                Relationships: []
             }
             machines: {
                 Row: {
@@ -93,6 +94,28 @@ export interface Database {
                     last_sync?: string | null
                     created_at?: string
                 }
+                Relationships: []
+            }
+            machine_assignments: {
+                Row: {
+                    id: string
+                    machine_id: string
+                    user_id: string
+                    created_at: string
+                }
+                Insert: {
+                    id?: string
+                    machine_id: string
+                    user_id: string
+                    created_at?: string
+                }
+                Update: {
+                    id?: string
+                    machine_id?: string
+                    user_id?: string
+                    created_at?: string
+                }
+                Relationships: []
             }
             device_keys: {
                 Row: {
@@ -116,6 +139,7 @@ export interface Database {
                     created_at?: string
                     revoked_at?: string | null
                 }
+                Relationships: []
             }
             service_codes: {
                 Row: {
@@ -154,6 +178,7 @@ export interface Database {
                     used_at?: string | null
                     used_by?: string | null
                 }
+                Relationships: []
             }
             device_logs: {
                 Row: {
@@ -186,6 +211,7 @@ export interface Database {
                     metadata?: Json | null
                     created_at?: string
                 }
+                Relationships: []
             }
             transactions: {
                 Row: {
@@ -215,10 +241,16 @@ export interface Database {
                     machine_id?: string | null
                     created_at?: string
                 }
+                Relationships: []
             }
         }
+        // eslint-disable-next-line @typescript-eslint/no-empty-object-type
         Views: {}
+        // eslint-disable-next-line @typescript-eslint/no-empty-object-type
         Functions: {}
+        // eslint-disable-next-line @typescript-eslint/no-empty-object-type
         Enums: {}
+        // eslint-disable-next-line @typescript-eslint/no-empty-object-type
+        CompositeTypes: {}
     }
 }

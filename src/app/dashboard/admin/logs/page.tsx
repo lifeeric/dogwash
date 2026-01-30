@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, useEffect } from "react";
+import { useCallback, useEffect, useState } from "react";
 import {
     Table,
     TableBody,
@@ -9,21 +9,28 @@ import {
     TableHeader,
     TableRow
 } from "@/components/ui/table";
-import { Card, CardHeader, CardTitle, CardDescription, CardContent } from "@/components/ui/card";
+import { Card, CardContent, CardHeader } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
 import { createClient } from "@/lib/supabase/client";
 import { RefreshCw, Search, History } from "lucide-react";
 import { Input } from "@/components/ui/input";
 import { useToast } from "@/hooks/use-toast";
+import { Database } from "@/types/database.types";
+
+type LogRow = Database["public"]["Tables"]["device_logs"]["Row"] & {
+    machines: { name: string | null } | null;
+    profiles: { full_name: string | null; email: string | null } | null;
+    payer: { full_name: string | null; email: string | null } | null;
+};
 
 export default function AdminLogsPage() {
-    const [logs, setLogs] = useState<any[]>([]);
+    const [logs, setLogs] = useState<LogRow[]>([]);
     const [isLoading, setIsLoading] = useState(true);
     const [search, setSearch] = useState("");
     const supabase = createClient();
     const { toast } = useToast();
 
-    const fetchLogs = async () => {
+    const fetchLogs = useCallback(async () => {
         setIsLoading(true);
         const { data, error } = await supabase
             .from("device_logs")
@@ -38,14 +45,14 @@ export default function AdminLogsPage() {
         if (error) {
             toast({ variant: "destructive", title: "Error", description: error.message });
         } else {
-            setLogs(data || []);
+            setLogs((data as unknown as LogRow[] | null) || []);
         }
         setIsLoading(false);
-    };
+    }, [supabase, toast]);
 
     useEffect(() => {
         fetchLogs();
-    }, []);
+    }, [fetchLogs]);
 
     const filteredLogs = logs.filter(log =>
         log.machines?.name?.toLowerCase().includes(search.toLowerCase()) ||

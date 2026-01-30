@@ -4,16 +4,34 @@ import Stripe from "stripe";
 import { Database } from "@/types/database.types";
 
 const stripe = new Stripe(process.env.STRIPE_SECRET_KEY!, {
-    apiVersion: "2024-12-18.acacia" as any,
+    apiVersion: "2024-12-18.acacia" as Stripe.LatestApiVersion,
 });
 
 const supabaseUrl = process.env.NEXT_PUBLIC_SUPABASE_URL!;
 const supabaseServiceKey = process.env.SUPABASE_SERVICE_ROLE_KEY!;
 const supabaseAdmin = createClient<Database>(supabaseUrl, supabaseServiceKey);
 
+type ServiceType = "self_serve" | "done_for_you" | "service";
+
+type CheckoutRequest = {
+    machine_id: string;
+    service_type: ServiceType;
+    customer_email?: string;
+    direct_activate?: boolean;
+};
+
+type MachineWithOwner = {
+    id: string;
+    name: string;
+    price_self_serve: number;
+    price_service: number;
+    owner_id: string;
+    profiles: { stripe_connect_id: string | null } | null;
+};
+
 export async function POST(request: Request) {
     try {
-        const { machine_id, service_type, customer_email, direct_activate = true } = await request.json();
+        const { machine_id, service_type, customer_email, direct_activate = true } = (await request.json()) as CheckoutRequest;
 
         // 1. Fetch machine and owner details
         const { data: machineData, error: machineError } = await supabaseAdmin
@@ -29,9 +47,9 @@ export async function POST(request: Request) {
             return NextResponse.json({ error: "Machine not found" }, { status: 404 });
         }
 
-        const machine = machineData as any;
+        const machine = machineData as unknown as MachineWithOwner;
         const price = (service_type === "self_serve" ? machine.price_self_serve : machine.price_service) || 0;
-        const owner = machine.profiles as any;
+        const owner = machine.profiles;
 
         // 2. Prepare Stripe Session params
         const sessionParams: Stripe.Checkout.SessionCreateParams = {
@@ -55,7 +73,7 @@ export async function POST(request: Request) {
             metadata: {
                 machine_id: machine.id,
                 service_type,
-                customer_email,
+                customer_email: customer_email ?? "",
                 direct_activate: direct_activate.toString(),
             },
             success_url: `${process.env.NEXT_PUBLIC_APP_URL}/success?session_id={CHECKOUT_SESSION_ID}`,
@@ -64,8 +82,8 @@ export async function POST(request: Request) {
 
         // 3. Handle split payment if owner connected to Stripe
         if (owner?.stripe_connect_id) {
-            const account = await stripe.accounts.retrieve(owner.stripe_connect_id);
-            if ((account as Stripe.DeletedAccount).deleted) {
+            const account = (await stripe.accounts.retrieve(owner.stripe_connect_id)) as unknown as Stripe.Account | Stripe.DeletedAccount;
+            if ("deleted" in account && account.deleted) {
                 return NextResponse.json({ error: "Owner Stripe account is no longer available." }, { status: 400 });
             }
 
@@ -93,8 +111,9 @@ export async function POST(request: Request) {
         const session = await stripe.checkout.sessions.create(sessionParams);
 
         return NextResponse.json({ checkout_url: session.url });
-    } catch (error: any) {
+    } catch (error: unknown) {
         console.error("Stripe Checkout Error:", error);
-        return NextResponse.json({ error: error.message }, { status: 500 });
+        const message = error instanceof Error ? error.message : "Unknown error";
+        return NextResponse.json({ error: message }, { status: 500 });
     }
 }

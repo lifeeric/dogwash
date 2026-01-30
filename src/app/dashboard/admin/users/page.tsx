@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, useEffect } from "react";
+import { useCallback, useEffect, useState } from "react";
 import {
     Table,
     TableBody,
@@ -9,7 +9,7 @@ import {
     TableHeader,
     TableRow
 } from "@/components/ui/table";
-import { Card, CardHeader, CardTitle, CardDescription, CardContent } from "@/components/ui/card";
+import { Card, CardContent, CardHeader } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
 import { createClient } from "@/lib/supabase/client";
 import {
@@ -19,8 +19,7 @@ import {
     Shield,
     User as UserIcon,
     HardHat,
-    Store,
-    Loader2
+    Store
 } from "lucide-react";
 import { Input } from "@/components/ui/input";
 import { useToast } from "@/hooks/use-toast";
@@ -34,6 +33,8 @@ import {
 import { Database } from "@/types/database.types";
 
 type Profile = Database['public']['Tables']['profiles']['Row'];
+type Role = Profile["role"];
+type ProfileUpdate = Database['public']['Tables']['profiles']['Update'];
 
 export default function AdminUsersPage() {
     const [users, setUsers] = useState<Profile[]>([]);
@@ -42,7 +43,7 @@ export default function AdminUsersPage() {
     const supabase = createClient();
     const { toast } = useToast();
 
-    const fetchUsers = async () => {
+    const fetchUsers = useCallback(async () => {
         setIsLoading(true);
         const { data, error } = await supabase
             .from("profiles")
@@ -53,20 +54,20 @@ export default function AdminUsersPage() {
         if (error) {
             toast({ variant: "destructive", title: "Error", description: error.message });
         } else {
-            console.log('data', data);
             setUsers((data || []) as Profile[]);
         }
         setIsLoading(false);
-    };
+    }, [supabase, toast]);
 
     useEffect(() => {
         fetchUsers();
-    }, []);
+    }, [fetchUsers]);
 
-    const handleRoleChange = async (userId: string, newRole: string) => {
+    const handleRoleChange = async (userId: string, newRole: Role) => {
+        const updatePayload: ProfileUpdate = { role: newRole };
         const { error } = await supabase
             .from("profiles")
-            .update({ role: newRole } as any)
+            .update(updatePayload)
             .eq("id", userId);
 
         if (error) {
@@ -177,7 +178,7 @@ export default function AdminUsersPage() {
                                         <TableCell className="text-right pr-8">
                                             <Select
                                                 defaultValue={user.role}
-                                                onValueChange={(val) => handleRoleChange(user.id, val)}
+                                                onValueChange={(val) => handleRoleChange(user.id, val as Role)}
                                             >
                                                 <SelectTrigger className="w-[140px] ml-auto rounded-xl bg-slate-50 border-none h-9 text-xs font-bold">
                                                     <SelectValue placeholder="Change Role" />

@@ -6,7 +6,7 @@ import { createClient } from "@/lib/supabase/client";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
-import { Card, CardContent, CardDescription, CardFooter, CardHeader, CardTitle } from "@/components/ui/card";
+import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Bath, Loader2, Lock, CheckCircle2 } from "lucide-react";
 import { useToast } from "@/hooks/use-toast";
 
@@ -52,7 +52,7 @@ export default function ResetPasswordPage() {
             }
         };
         handleRecovery();
-    }, []);
+    }, [supabase, toast]);
 
     const handleUpdatePassword = async (e: React.FormEvent) => {
         e.preventDefault();
@@ -89,11 +89,11 @@ export default function ResetPasswordPage() {
                     router.push("/dashboard");
                 }, 2000);
             }
-        } catch (error: any) {
+        } catch (error: unknown) {
             toast({
                 variant: "destructive",
                 title: "An error occurred",
-                description: "Something went wrong. Please try again.",
+                description: error instanceof Error ? error.message : "Something went wrong. Please try again.",
             });
         } finally {
             setIsLoading(false);
@@ -121,7 +121,7 @@ export default function ResetPasswordPage() {
                         <form onSubmit={handleUpdatePassword} className="space-y-4">
                             {!hasSession && (
                                 <div className="p-4 bg-orange-50 text-orange-700 text-xs rounded-xl border border-orange-100 mb-4">
-                                    Warning: No active recovery session detected. This might fail if the link wasn't clicked correctly.
+                                    Warning: No active recovery session detected. This might fail if the link wasn&apos;t clicked correctly.
                                 </div>
                             )}
                             <div className="space-y-2">

@@ -1,23 +1,9 @@
 "use client";
 
-import { useState, useEffect } from "react";
-import { Card, CardContent, CardHeader, CardTitle, CardDescription } from "@/components/ui/card";
-import { Badge } from "@/components/ui/badge";
+import { useCallback, useEffect, useState } from "react";
+import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { createClient } from "@/lib/supabase/client";
-import {
-    TrendingUp,
-    ArrowUpRight,
-    ArrowDownRight,
-    DollarSign,
-    Monitor,
-    Calendar,
-    Filter,
-    ArrowRight,
-    Loader2,
-    CheckCircle2
-} from "lucide-react";
-import { Button } from "@/components/ui/button";
-import { cn } from "@/lib/utils";
+import { CheckCircle2, Loader2, Monitor } from "lucide-react";
 import {
     Table,
     TableBody,
@@ -27,26 +13,48 @@ import {
     TableRow
 } from "@/components/ui/table";
 import { useToast } from "@/hooks/use-toast";
+import { Database } from "@/types/database.types";
+
+type Role = Database["public"]["Tables"]["profiles"]["Row"]["role"];
+
+type TransactionLedger = {
+    id: string;
+    created_at: string;
+    amount_total: number | null;
+    amount_platform_fee: number | null;
+    amount_owner_net: number | null;
+    machines: { name: string | null } | null;
+};
+
+type RevenueStats = {
+    total: number;
+    count: number;
+    avg: number;
+    platformFee: number;
+    ownerNet: number;
+};
 
 export default function RevenuePage() {
-    const [stats, setStats] = useState<any>(null);
-    const [transactions, setTransactions] = useState<any[]>([]);
-    const [role, setRole] = useState<string | null>(null);
+    const [stats, setStats] = useState<RevenueStats | null>(null);
+    const [transactions, setTransactions] = useState<TransactionLedger[]>([]);
+    const [role, setRole] = useState<Role | null>(null);
     const [isLoading, setIsLoading] = useState(true);
     const supabase = createClient();
     const { toast } = useToast();
 
-    const fetchRevenueData = async () => {
+    const fetchRevenueData = useCallback(async () => {
         setIsLoading(true);
         try {
             const { data: { user } } = await supabase.auth.getUser();
             if (!user) return;
 
-            const { data: profile } = await supabase
+            const { data: profile, error: profileError } = await supabase
                 .from("profiles")
                 .select("role")
                 .eq("id", user.id)
-                .single() as any;
+                .single();
+
+            if (profileError) throw profileError;
 
             setRole(profile?.role || "customer");
 
@@ -67,13 +75,13 @@ export default function RevenuePage() {
 
             if (error) throw error;
 
-            const txs = data || [];
+            const txs = (data as unknown as TransactionLedger[] | null) ?? [];
             setTransactions(txs);
 
             // Calculate Stats from Transactions table
-            const total = txs.reduce((acc: number, curr: any) => acc + Number(curr.amount_total || 0), 0);
-            const fees = txs.reduce((acc: number, curr: any) => acc + Number(curr.amount_platform_fee || 0), 0);
-            const net = txs.reduce((acc: number, curr: any) => acc + Number(curr.amount_owner_net || 0), 0);
+            const total = txs.reduce((acc, curr) => acc + Number(curr.amount_total ?? 0), 0);
+            const fees = txs.reduce((acc, curr) => acc + Number(curr.amount_platform_fee ?? 0), 0);
+            const net = txs.reduce((acc, curr) => acc + Number(curr.amount_owner_net ?? 0), 0);
             const count = txs.length;
             const avg = count > 0 ? total / count : 0;
 
@@ -85,16 +93,17 @@ export default function RevenuePage() {
                 ownerNet: net
             });
 
-        } catch (error: any) {
-            toast({ variant: "destructive", title: "Error", description: error.message });
+        } catch (error: unknown) {
+            const message = error instanceof Error ? error.message : "Unknown error";
+            toast({ variant: "destructive", title: "Error", description: message });
         } finally {
             setIsLoading(false);
         }
-    };
+    }, [supabase, toast]);
 
     useEffect(() => {
         fetchRevenueData();
-    }, []);
+    }, [fetchRevenueData]);
 
     if (isLoading) {
         return (

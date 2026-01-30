@@ -25,6 +25,12 @@ type Machine = Database['public']['Tables']['machines']['Row'];
 type DeviceLog = Database['public']['Tables']['device_logs']['Row'] & {
     machines: { name: string; owner_id: string | null } | null;
 };
+type RevenueRow = {
+    amount_total: number | null;
+    amount_platform_fee: number | null;
+    amount_owner_net: number | null;
+};
+type AssignmentRow = { machine_id: string };
 
 export default async function DashboardPage() {
     const profile = await getUserProfile();
@@ -55,7 +61,8 @@ export default async function DashboardPage() {
     const { data: revenueData } = await revenueQuery;
 
     // Sum up the correct field based on role (Admin sees Gross, Owner sees Net)
-    const totalToday = (revenueData as any[] || []).reduce((acc, curr) => {
+    const revenueRows = (revenueData as RevenueRow[] | null) || [];
+    const totalToday = revenueRows.reduce((acc, curr) => {
         const amount = profile.role === 'admin' ? curr.amount_total : curr.amount_owner_net;
         return acc + Number(amount || 0);
     }, 0);
@@ -68,7 +75,7 @@ export default async function DashboardPage() {
     } else if (profile.role === "contractor") {
         // Find assigned machines via machine_assignments
         const { data: assignments } = await supabase.from("machine_assignments").select("machine_id").eq("user_id", profile.id);
-        const assignedIds = (assignments as any[] | null)?.map(a => a.machine_id) || [];
+        const assignedIds = (assignments as AssignmentRow[] | null)?.map(a => a.machine_id) || [];
         machinesQuery = machinesQuery.in("id", assignedIds);
     }
 
@@ -93,7 +100,7 @@ export default async function DashboardPage() {
         activityQuery = activityQuery.in("machine_id", machineIds);
     } else if (profile.role === "contractor") {
         const { data: assignments } = await supabase.from("machine_assignments").select("machine_id").eq("user_id", profile.id);
-        const assignedIds = (assignments as any[] | null)?.map(a => a.machine_id) || [];
+        const assignedIds = (assignments as AssignmentRow[] | null)?.map(a => a.machine_id) || [];
         activityQuery = activityQuery.in("machine_id", assignedIds);
     }
 

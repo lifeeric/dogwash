@@ -1,19 +1,18 @@
 "use client";
 
 import Link from "next/link";
-import { useEffect, useState } from "react";
+import { Suspense, useEffect, useState } from "react";
 import { useSearchParams, useRouter } from "next/navigation";
 import { createClient } from "@/lib/supabase/client";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle, CardDescription } from "@/components/ui/card";
-import { CheckCircle2, Bath, ArrowRight, Smartphone, Key, Loader2, Zap } from "lucide-react";
+import { CheckCircle2, ArrowRight, Smartphone, Key, Loader2, Zap } from "lucide-react";
 import { useToast } from "@/hooks/use-toast";
 
-export default function SuccessPage() {
+function SuccessContent() {
     const searchParams = useSearchParams();
     const router = useRouter();
     const sessionId = searchParams.get("session_id");
-    const machineId = searchParams.get("machine_id");
     const [loading, setLoading] = useState(true);
     const [voucherCode, setVoucherCode] = useState<string | null>(null);
     const [isActivating, setIsActivating] = useState(false);
@@ -31,14 +30,22 @@ export default function SuccessPage() {
             let attempts = 0;
             while (attempts < 5) {
                 // First get the transaction to find machine_id and payer_id
-                const { data: transaction } = await supabase
+                const { data } = await supabase
                     .from("transactions")
                     .select("machine_id, payer_id")
                     .eq("stripe_session_id", sessionId)
                     .single();
 
+                const transaction = data as unknown as { machine_id: string; payer_id: string | null } | null;
+
                 if (transaction) {
                     // Then look up the voucher code from service_codes
+                    if (!transaction.payer_id) {
+                        await new Promise(r => setTimeout(r, 1000));
+                        attempts++;
+                        continue;
+                    }
+
                     const { data: serviceCode } = await supabase
                         .from("service_codes")
                         .select("code")
@@ -62,7 +69,7 @@ export default function SuccessPage() {
         };
 
         fetchTransactionDetails();
-    }, [sessionId]);
+    }, [sessionId, supabase]);
 
     const handleActivateNow = async () => {
         if (!voucherCode) return;
@@ -89,11 +96,11 @@ export default function SuccessPage() {
                     description: data.error
                 });
             }
-        } catch (error: any) {
+        } catch (error: unknown) {
             toast({
                 variant: "destructive",
                 title: "Error",
-                description: error.message
+                description: error instanceof Error ? error.message : "Unknown error"
             });
         } finally {
             setIsActivating(false);
@@ -192,5 +199,19 @@ export default function SuccessPage() {
                 </CardContent>
             </Card>
         </div>
+    );
+}
+
+export default function SuccessPage() {
+    return (
+        <Suspense
+            fallback={
+                <div className="min-h-screen flex items-center justify-center text-slate-400">
+                    Loading...
+                </div>
+            }
+        >
+            <SuccessContent />
+        </Suspense>
     );
 }

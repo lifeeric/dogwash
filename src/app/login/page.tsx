@@ -39,11 +39,11 @@ export default function LoginPage() {
                 router.push("/dashboard");
                 router.refresh();
             }
-        } catch (error: any) {
+        } catch (error: unknown) {
             toast({
                 variant: "destructive",
                 title: "An error occurred",
-                description: "Something went wrong while logging in.",
+                description: error instanceof Error ? error.message : "Something went wrong while logging in.",
             });
         } finally {
             setIsLoading(false);
@@ -119,7 +119,7 @@ export default function LoginPage() {
                 </CardContent>
                 <CardFooter className="bg-slate-50 border-t border-slate-100 py-4 flex justify-center">
                     <p className="text-sm text-slate-600">
-                        Don't have an account?{" "}
+                        Don&apos;t have an account?{" "}
                         <Link href="/signup" className="text-teal-600 font-semibold hover:underline">
                             Sign up
                         </Link>

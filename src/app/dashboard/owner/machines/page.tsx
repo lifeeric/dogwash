@@ -1,24 +1,17 @@
 "use client";
 
-import { useState, useEffect } from "react";
+import { useCallback, useEffect, useState } from "react";
 import {
     Card,
-    CardContent,
-    CardHeader,
-    CardTitle,
-    CardDescription
+    CardContent
 } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import {
     Monitor,
-    TrendingUp,
     History as HistoryIcon,
     QrCode,
-    RefreshCw,
     ShieldCheck,
     Loader2,
-    Users,
-    Trash2,
     Plus,
     ChevronRight,
     Key
@@ -40,16 +33,27 @@ import { Database } from "@/types/database.types";
 import { useToast } from "@/hooks/use-toast";
 import Link from "next/link";
 
+type Machine = Database["public"]["Tables"]["machines"]["Row"];
+type Assignment = {
+    id: string;
+    machine_id: string;
+    profiles?: { full_name: string | null; email: string | null } | null;
+};
+type AssignmentInsert = {
+    machine_id: string;
+    user_id: string;
+};
+
 export default function OwnerMachinesPage() {
-    const [machines, setMachines] = useState<any[]>([]);
+    const [machines, setMachines] = useState<Machine[]>([]);
     const [isLoading, setIsLoading] = useState(true);
     const [isConnecting, setIsConnecting] = useState(false);
     const [stripeConnectId, setStripeConnectId] = useState<string | null>(null);
-    const [assignments, setAssignments] = useState<Record<string, any[]>>({});
+    const [assignments, setAssignments] = useState<Record<string, Assignment[]>>({});
     const supabase = createClient();
     const { toast } = useToast();
 
-    const fetchMachines = async () => {
+    const fetchMachines = useCallback(async () => {
         setIsLoading(true);
         const { data: { user } } = await supabase.auth.getUser();
         if (!user) return;
@@ -75,7 +79,7 @@ export default function OwnerMachinesPage() {
         if (error) {
             toast({ variant: "destructive", title: "Error", description: error.message });
         } else {
-            setMachines(data || []);
+            setMachines((data as Machine[] | null) || []);
             // Fetch assignments for these machines
             const machineIds = (data || []).map(m => m.id);
             if (machineIds.length > 0) {
@@ -84,8 +88,8 @@ export default function OwnerMachinesPage() {
                     .select("*, profiles!machine_assignments_user_id_fkey(full_name, email)")
                     .in("machine_id", machineIds);
 
-                const assignmentMap: Record<string, any[]> = {};
-                (assignData || []).forEach(a => {
+                const assignmentMap: Record<string, Assignment[]> = {};
+                (assignData as Assignment[] | null || []).forEach(a => {
                     if (!assignmentMap[a.machine_id]) assignmentMap[a.machine_id] = [];
                     assignmentMap[a.machine_id].push(a);
                 });
@@ -93,13 +97,13 @@ export default function OwnerMachinesPage() {
             }
         }
         setIsLoading(false);
-    };
+    }, [supabase, toast]);
 
     useEffect(() => {
         fetchMachines();
-    }, []);
+    }, [fetchMachines]);
 
-    const [assigningMachine, setAssigningMachine] = useState<any>(null);
+    const [assigningMachine, setAssigningMachine] = useState<Machine | null>(null);
     const [groomerEmail, setGroomerEmail] = useState("");
     const [isAssigning, setIsAssigning] = useState(false);
 
@@ -111,6 +115,11 @@ export default function OwnerMachinesPage() {
         e.preventDefault();
         setIsAssigning(true);
         try {
+            if (!assigningMachine) {
+                toast({ variant: "destructive", title: "Error", description: "No machine selected." });
+                setIsAssigning(false);
+                return;
+            }
             // Updated to use Secure Lookup API (Bypasses RLS)
             const response = await fetch("/api/profiles/lookup", {
                 method: "POST",
@@ -127,12 +136,14 @@ export default function OwnerMachinesPage() {
 
             const user = data.user;
 
+            const assignmentPayload: AssignmentInsert = {
+                machine_id: assigningMachine.id,
+                user_id: user.id
+            };
+
             const { error: assignError } = await supabase
                 .from("machine_assignments")
-                .insert({
-                    machine_id: assigningMachine.id,
-                    user_id: user.id
-                } as any);
+                .insert(assignmentPayload);
 
             if (assignError) {
                 if (assignError.code === '23505') {
@@ -146,8 +157,9 @@ export default function OwnerMachinesPage() {
                 setAssigningMachine(null);
                 fetchMachines();
             }
-        } catch (error: any) {
-            toast({ variant: "destructive", title: "Assignment Failed", description: error.message });
+        } catch (error: unknown) {
+            const message = error instanceof Error ? error.message : "Unknown error";
+            toast({ variant: "destructive", title: "Assignment Failed", description: message });
         } finally {
             setIsAssigning(false);
         }
@@ -172,8 +184,9 @@ export default function OwnerMachinesPage() {
             } else {
                 toast({ variant: "destructive", title: "Redemption Failed", description: data.error });
             }
-        } catch (error: any) {
-            toast({ variant: "destructive", title: "Error", description: error.message });
+        } catch (error: unknown) {
+            const message = error instanceof Error ? error.message : "Unknown error";
+            toast({ variant: "destructive", title: "Error", description: message });
         } finally {
             setIsRedeeming(false);
         }
@@ -206,11 +219,11 @@ export default function OwnerMachinesPage() {
                     description: data.error || "Could not generate onboarding link.",
                 });
             }
-        } catch (error: any) {
+        } catch (error: unknown) {
             toast({
                 variant: "destructive",
                 title: "Error",
-                description: "An unexpected error occurred.",
+                description: error instanceof Error ? error.message : "An unexpected error occurred.",
             });
         } finally {
             setIsConnecting(false);
@@ -234,11 +247,11 @@ export default function OwnerMachinesPage() {
                     description: data.error || "No Stripe account found.",
                 });
             }
-        } catch (error: any) {
+        } catch (error: unknown) {
             toast({
                 variant: "destructive",
                 title: "Error",
-                description: "An unexpected error occurred.",
+                description: error instanceof Error ? error.message : "An unexpected error occurred.",
             });
         } finally {
             setIsConnecting(false);

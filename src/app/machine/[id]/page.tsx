@@ -1,28 +1,32 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 import { useParams, useRouter } from "next/navigation";
 import { createClient } from "@/lib/supabase/client";
 import { Button } from "@/components/ui/button";
-import { Card, CardContent, CardHeader, CardTitle, CardDescription } from "@/components/ui/card";
-import { Bath, Zap, Smartphone, Loader2, CheckCircle2, AlertCircle, Sparkles, CreditCard } from "lucide-react";
+import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
+import { AlertCircle, Bath, CheckCircle2, Loader2, Smartphone, Sparkles, Zap } from "lucide-react";
 import { Badge } from "@/components/ui/badge";
 import { useToast } from "@/hooks/use-toast";
+import { Database } from "@/types/database.types";
+
+type MachineWithOwner = Database["public"]["Tables"]["machines"]["Row"] & {
+    profiles: { full_name: string | null } | null;
+};
 
 export default function MachinePage() {
     const params = useParams();
     const router = useRouter();
     const machineId = params.id as string;
-    const [machine, setMachine] = useState<any>(null);
-    const [profile, setProfile] = useState<any>(null);
+    const [machine, setMachine] = useState<MachineWithOwner | null>(null);
+    const [profile, setProfile] = useState<Database["public"]["Tables"]["profiles"]["Row"] | null>(null);
     const [isLoading, setIsLoading] = useState(true);
     const [isProcessing, setIsProcessing] = useState(false);
     const [serviceType, setServiceType] = useState<"self_serve" | "done_for_you">("self_serve");
     const supabase = createClient();
     const { toast } = useToast();
 
-    useEffect(() => {
-        const fetchData = async () => {
+    const fetchData = useCallback(async () => {
             // 1. Fetch Machine
             const { data: machineData } = await supabase
                 .from("machines")
@@ -31,7 +35,7 @@ export default function MachinePage() {
                 .single();
 
             if (machineData) {
-                setMachine(machineData);
+                setMachine(machineData as unknown as MachineWithOwner);
             }
 
             // 2. Fetch Profile if logged in
@@ -46,10 +50,11 @@ export default function MachinePage() {
             }
 
             setIsLoading(false);
-        };
+        }, [machineId, supabase]);
 
+    useEffect(() => {
         if (machineId) fetchData();
-    }, [machineId]);
+    }, [fetchData, machineId]);
 
     const handleCheckout = async (mode: "direct" | "stored") => {
         setIsProcessing(true);
@@ -89,11 +94,11 @@ export default function MachinePage() {
             } else {
                 throw new Error(data.error || "Failed to create checkout session");
             }
-        } catch (error: any) {
+        } catch (error: unknown) {
             toast({
                 variant: "destructive",
                 title: "Error",
-                description: error.message,
+                description: error instanceof Error ? error.message : "Unknown error",
             });
             setIsProcessing(false);
         }

@@ -2,12 +2,10 @@
 
 import Link from "next/link";
 import {
-    Bell,
     Search,
     Menu,
     ChevronDown,
     User,
-    CreditCard,
     Settings,
     LogOut
 } from "lucide-react";
@@ -24,9 +22,10 @@ import { Input } from "@/components/ui/input";
 import { Button } from "@/components/ui/button";
 import { createClient } from "@/lib/supabase/client";
 import { useRouter } from "next/navigation";
+import { Database } from "@/types/database.types";
 
 interface TopBarProps {
-    profile: any;
+    profile: Database["public"]["Tables"]["profiles"]["Row"] | null;
 }
 
 export function TopBar({ profile }: TopBarProps) {

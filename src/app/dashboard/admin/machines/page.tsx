@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, useEffect } from "react";
+import { useCallback, useEffect, useState } from "react";
 import {
     Table,
     TableBody,
@@ -36,6 +36,7 @@ import { createClient } from "@/lib/supabase/client";
 import { Database } from "@/types/database.types";
 import { useToast } from "@/hooks/use-toast";
 import QRCode from "qrcode";
+import Image from "next/image";
 
 type MachineWithProfile = Database['public']['Tables']['machines']['Row'] & {
     profiles: {
@@ -43,6 +44,10 @@ type MachineWithProfile = Database['public']['Tables']['machines']['Row'] & {
         email: string;
     } | null;
 };
+
+type OwnerProfile = Pick<Database["public"]["Tables"]["profiles"]["Row"], "id">;
+type MachineInsert = Database["public"]["Tables"]["machines"]["Insert"];
+type DeviceKeyInsert = Database["public"]["Tables"]["device_keys"]["Insert"];
 
 export default function AdminMachinesPage() {
     const [machines, setMachines] = useState<MachineWithProfile[]>([]);
@@ -58,7 +63,7 @@ export default function AdminMachinesPage() {
     const supabase = createClient();
     const { toast } = useToast();
 
-    const fetchMachines = async () => {
+    const fetchMachines = useCallback(async () => {
         setIsLoading(true);
         const { data, error } = await supabase
             .from("machines")
@@ -71,14 +76,14 @@ export default function AdminMachinesPage() {
         if (error) {
             toast({ variant: "destructive", title: "Error", description: error.message });
         } else {
-            setMachines((data as any) || []);
+            setMachines((data as unknown as MachineWithProfile[] | null) || []);
         }
         setIsLoading(false);
-    };
+    }, [supabase, toast]);
 
     useEffect(() => {
         fetchMachines();
-    }, []);
+    }, [fetchMachines]);
 
     const handleCreateMachine = async (e: React.FormEvent) => {
         e.preventDefault();
@@ -92,7 +97,8 @@ export default function AdminMachinesPage() {
                 .eq("email", newMachine.owner_email)
                 .single();
 
-            if (ownerError || !owner) {
+            const ownerRow = owner as OwnerProfile | null;
+            if (ownerError || !ownerRow) {
                 toast({
                     variant: "destructive",
                     title: "Error",
@@ -103,15 +109,17 @@ export default function AdminMachinesPage() {
             }
 
             // 2. Create the machine
+            const machineInsert: MachineInsert = {
+                name: newMachine.name,
+                owner_id: ownerRow.id,
+                price_self_serve: newMachine.price_self_serve,
+                price_service: newMachine.price_service,
+                status: "offline"
+            };
+
             const { data: machine, error: machineError } = await supabase
                 .from("machines")
-                .insert({
-                    name: newMachine.name,
-                    owner_id: (owner as any).id,
-                    price_self_serve: newMachine.price_self_serve,
-                    price_service: newMachine.price_service,
-                    status: "offline"
-                } as any)
+                .insert(machineInsert)
                 .select()
                 .single();
 
@@ -120,19 +128,21 @@ export default function AdminMachinesPage() {
             } else if (machine) {
                 // 3. Generate a device key
                 const keyValue = `pk_device_${Math.random().toString(36).substring(2, 15)}${Math.random().toString(36).substring(2, 15)}`;
+                const keyInsert: DeviceKeyInsert = {
+                    machine_id: machine.id,
+                    key_value: keyValue
+                };
                 await supabase
                     .from("device_keys")
-                    .insert({
-                        machine_id: (machine as any).id,
-                        key_value: keyValue
-                    } as any);
+                    .insert(keyInsert);
 
                 toast({ title: "Success", description: "Machine provisioned successfully!" });
                 fetchMachines();
                 setIsCreating(false);
             }
-        } catch (err) {
-            toast({ variant: "destructive", title: "Error", description: "An unexpected error occurred." });
+        } catch (error: unknown) {
+            const message = error instanceof Error ? error.message : "An unexpected error occurred.";
+            toast({ variant: "destructive", title: "Error", description: message });
             setIsCreating(false);
         }
     };
@@ -156,8 +166,9 @@ export default function AdminMachinesPage() {
             } else {
                 toast({ variant: "destructive", title: "Key Error", description: data.error || "Failed to fetch key." });
             }
-        } catch (err) {
-            toast({ variant: "destructive", title: "Error", description: "Could not connect to API." });
+        } catch (error: unknown) {
+            const message = error instanceof Error ? error.message : "Could not connect to API.";
+            toast({ variant: "destructive", title: "Error", description: message });
         } finally {
             setIsKeyLoading(false);
         }
@@ -180,8 +191,9 @@ export default function AdminMachinesPage() {
             } else {
                 toast({ variant: "destructive", title: "Rotation Failed", description: data.error });
             }
-        } catch (err) {
-            toast({ variant: "destructive", title: "Error", description: "Could not rotate key." });
+        } catch (error: unknown) {
+            const message = error instanceof Error ? error.message : "Could not rotate key.";
+            toast({ variant: "destructive", title: "Error", description: message });
         } finally {
             setIsKeyLoading(false);
         }
@@ -207,8 +219,9 @@ export default function AdminMachinesPage() {
                 }
             });
             setQrDataUrl(url);
-        } catch (err) {
-            toast({ variant: "destructive", title: "QR Error", description: "Failed to generate QR code." });
+        } catch (error: unknown) {
+            const message = error instanceof Error ? error.message : "Failed to generate QR code.";
+            toast({ variant: "destructive", title: "QR Error", description: message });
         }
     };
 
@@ -445,10 +458,13 @@ export default function AdminMachinesPage() {
                     <div className="py-8 flex flex-col items-center justify-center">
                         <div className="p-4 bg-white rounded-[2rem] shadow-inner border border-slate-100">
                             {qrDataUrl ? (
-                                <img
+                                <Image
                                     src={qrDataUrl}
                                     alt="Machine activation QR code"
+                                    width={256}
+                                    height={256}
                                     className="w-64 h-64 rounded-xl"
+                                    unoptimized
                                 />
                             ) : (
                                 <div className="w-64 h-64 flex items-center justify-center text-slate-400">

@@ -1,5 +1,12 @@
 import { createClient } from '@/lib/supabase/server';
 import { NextResponse } from 'next/server';
+import { Database } from "@/types/database.types";
+
+type DeviceKeyRow = Database["public"]["Tables"]["device_keys"]["Row"];
+type ProfileRow = Database["public"]["Tables"]["profiles"]["Row"];
+type DeviceKeyCreateRequest = {
+    machineId?: string;
+};
 
 export async function GET(request: Request) {
     try {
@@ -24,7 +31,8 @@ export async function GET(request: Request) {
             .eq('id', user.id)
             .single();
 
-        if (!profile || profile.role !== 'admin') {
+        const profileRow = profile as Pick<ProfileRow, "role"> | null;
+        if (!profileRow || profileRow.role !== 'admin') {
             return NextResponse.json({ error: 'Only admins can manage keys' }, { status: 403 });
         }
 
@@ -39,15 +47,17 @@ export async function GET(request: Request) {
             return NextResponse.json({ error: 'No active key found' }, { status: 404 });
         }
 
-        return NextResponse.json({ key: keyData.key_value });
-    } catch (error: any) {
-        return NextResponse.json({ error: error.message }, { status: 500 });
+        const keyRow = keyData as Pick<DeviceKeyRow, "key_value"> | null;
+        return NextResponse.json({ key: keyRow?.key_value });
+    } catch (error: unknown) {
+        const message = error instanceof Error ? error.message : "Unknown error";
+        return NextResponse.json({ error: message }, { status: 500 });
     }
 }
 
 export async function POST(request: Request) {
     try {
-        const { machineId } = await request.json();
+        const { machineId } = (await request.json()) as DeviceKeyCreateRequest;
 
         if (!machineId) {
             return NextResponse.json({ error: 'Machine ID is required' }, { status: 400 });
@@ -66,7 +76,8 @@ export async function POST(request: Request) {
             .eq('id', user.id)
             .single();
 
-        if (!profile || profile.role !== 'admin') {
+        const profileRow = profile as Pick<ProfileRow, "role"> | null;
+        if (!profileRow || profileRow.role !== 'admin') {
             return NextResponse.json({ error: 'Only admins can manage keys' }, { status: 403 });
         }
 
@@ -88,7 +99,8 @@ export async function POST(request: Request) {
             });
 
         return NextResponse.json({ key: newKeyValue });
-    } catch (error: any) {
-        return NextResponse.json({ error: error.message }, { status: 500 });
+    } catch (error: unknown) {
+        const message = error instanceof Error ? error.message : "Unknown error";
+        return NextResponse.json({ error: message }, { status: 500 });
     }
 }

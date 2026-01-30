@@ -5,7 +5,7 @@ import Stripe from "stripe";
 import { Database } from "@/types/database.types";
 
 const stripe = new Stripe(process.env.STRIPE_SECRET_KEY!, {
-    apiVersion: "2024-12-18.acacia" as any,
+    apiVersion: "2024-12-18.acacia" as Stripe.LatestApiVersion,
 });
 
 const supabaseUrl = process.env.NEXT_PUBLIC_SUPABASE_URL!;
@@ -16,15 +16,19 @@ const webhookSecret = process.env.STRIPE_WEBHOOK_SECRET!;
 
 export async function POST(request: Request) {
     const body = await request.text();
-    const signature = headers().get("stripe-signature") as string;
+    const signature = headers().get("stripe-signature");
 
     let event: Stripe.Event;
 
     try {
+        if (!signature) {
+            return NextResponse.json({ error: "Missing Stripe signature" }, { status: 400 });
+        }
         event = stripe.webhooks.constructEvent(body, signature, webhookSecret);
-    } catch (error: any) {
-        console.error(`[Webhook] Signature verification failed: ${error.message}`);
-        return NextResponse.json({ error: `Webhook Error: ${error.message}` }, { status: 400 });
+    } catch (error: unknown) {
+        const message = error instanceof Error ? error.message : "Unknown error";
+        console.error(`[Webhook] Signature verification failed: ${message}`);
+        return NextResponse.json({ error: `Webhook Error: ${message}` }, { status: 400 });
     }
 
     if (event.type === "checkout.session.completed") {
@@ -51,7 +55,7 @@ export async function POST(request: Request) {
             return NextResponse.json({ error: "Machine not found" }, { status: 404 });
         }
 
-        const machine = machineData as { name: string; owner_id: string };
+        const machine = machineData as { name: string; owner_id: string | null };
         console.log(`[Webhook] Processing ${service_type} for machine ${machine.name}`);
 
         // 1. Resolve Profile and Handle Credits
@@ -69,7 +73,7 @@ export async function POST(request: Request) {
                 // Add 1 Credit to account (Every purchase grants a credit)
                 await supabaseAdmin
                     .from("profiles")
-                    .update({ credits_available: (profile.credits_available || 0) + 1 } as any)
+                    .update({ credits_available: (profile.credits_available || 0) + 1 })
                     .eq("id", profile.id);
             }
         }
@@ -82,13 +86,23 @@ export async function POST(request: Request) {
         console.log('[Webhook] Generated voucher code:', voucherCode, 'Amount:', serviceAmount);
 
         console.log('[Webhook] Inserting service code into database...');
-        const { error: serviceCodeError } = await supabaseAdmin.from("service_codes").insert({
+        const creatorId = payerId ?? machine.owner_id;
+        if (!creatorId) {
+            console.error("[Webhook] Missing creator_id for service code");
+            return NextResponse.json({ error: "Missing creator_id" }, { status: 400 });
+        }
+
+        const serviceCodeInsert = {
             code: voucherCode,
             machine_id: machine_id,
-            creator_id: payerId,
+            creator_id: creatorId,
             amount_credits: serviceAmount,
             status: "pending"
-        } as any);
+        };
+
+        const { error: serviceCodeError } = await supabaseAdmin
+            .from("service_codes")
+            .insert(serviceCodeInsert as Database["public"]["Tables"]["service_codes"]["Insert"]);
 
         if (serviceCodeError) {
             console.error('[Webhook] ERROR inserting service code:', serviceCodeError);
@@ -103,7 +117,7 @@ export async function POST(request: Request) {
         const amountPlatformFee = amountTotal * (platformFeePercent / 100);
         const amountOwnerNet = amountTotal - amountPlatformFee;
 
-        const { error: transactionError } = await supabaseAdmin.from("transactions").insert({
+        const transactionInsert = {
             machine_id,
             owner_id: machine.owner_id,
             payer_id: payerId,
@@ -113,7 +127,11 @@ export async function POST(request: Request) {
             amount_owner_net: amountOwnerNet,
             currency: session.currency || 'usd',
             status: 'completed'
-        } as any);
+        };
+
+        const { error: transactionError } = await supabaseAdmin
+            .from("transactions")
+            .insert(transactionInsert as unknown as Database["public"]["Tables"]["transactions"]["Insert"]);
 
         if (transactionError) {
             console.error('[Webhook] ERROR creating transaction:', transactionError);

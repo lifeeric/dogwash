@@ -2,7 +2,6 @@
 
 import { useState } from "react";
 import Link from "next/link";
-import { useRouter } from "next/navigation";
 import { createClient } from "@/lib/supabase/client";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -17,7 +16,6 @@ export default function SignupPage() {
     const [fullName, setFullName] = useState("");
     const [isLoading, setIsLoading] = useState(false);
     const [isSuccess, setIsSuccess] = useState(false);
-    const router = useRouter();
     const supabase = createClient();
     const { toast } = useToast();
 
@@ -50,11 +48,11 @@ export default function SignupPage() {
                     description: "Please check your email to verify your account.",
                 });
             }
-        } catch (error: any) {
+        } catch (error: unknown) {
             toast({
                 variant: "destructive",
                 title: "An error occurred",
-                description: "Something went wrong while signing up.",
+                description: error instanceof Error ? error.message : "Something went wrong while signing up.",
             });
         } finally {
             setIsLoading(false);
@@ -73,12 +71,12 @@ export default function SignupPage() {
                         </div>
                         <CardTitle className="text-2xl font-bold">Check your email</CardTitle>
                         <CardDescription className="text-lg">
-                            We've sent a verification link to <span className="font-bold text-slate-900">{email}</span>.
+                            We&apos;ve sent a verification link to <span className="font-bold text-slate-900">{email}</span>.
                         </CardDescription>
                     </CardHeader>
                     <CardContent className="pb-10">
                         <p className="text-slate-500 mb-8">
-                            Once you verify your account, you'll be able to access the PetScrub platform.
+                            Once you verify your account, you&apos;ll be able to access the PetScrub platform.
                         </p>
                         <Link href="/login">
                             <Button variant="outline" className="rounded-xl">

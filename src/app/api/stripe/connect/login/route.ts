@@ -1,6 +1,9 @@
 import { createClient } from '@/lib/supabase/server';
 import { stripe } from '@/lib/stripe';
 import { NextResponse } from 'next/server';
+import { Database } from "@/types/database.types";
+
+type ProfileStripe = Pick<Database["public"]["Tables"]["profiles"]["Row"], "role" | "stripe_connect_id">;
 
 export async function POST() {
     try {
@@ -15,21 +18,24 @@ export async function POST() {
             .from('profiles')
             .select('role, stripe_connect_id')
             .eq('id', user.id)
-            .single() as any;
+            .single();
 
-        if (!profile || profile.role !== 'owner') {
+        const profileRow = profile as ProfileStripe | null;
+
+        if (!profileRow || profileRow.role !== 'owner') {
             return NextResponse.json({ error: 'Only owners can access Stripe' }, { status: 403 });
         }
 
-        if (!profile.stripe_connect_id) {
+        if (!profileRow.stripe_connect_id) {
             return NextResponse.json({ error: 'Stripe account not connected' }, { status: 400 });
         }
 
-        const loginLink = await stripe.accounts.createLoginLink(profile.stripe_connect_id);
+        const loginLink = await stripe.accounts.createLoginLink(profileRow.stripe_connect_id);
 
         return NextResponse.json({ url: loginLink.url });
-    } catch (error: any) {
+    } catch (error: unknown) {
         console.error('Stripe Login Error:', error);
-        return NextResponse.json({ error: error.message }, { status: 500 });
+        const message = error instanceof Error ? error.message : "Unknown error";
+        return NextResponse.json({ error: message }, { status: 500 });
     }
 }

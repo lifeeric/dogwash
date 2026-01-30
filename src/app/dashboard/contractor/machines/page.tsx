@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, useEffect } from "react";
+import { useCallback, useEffect, useState } from "react";
 import {
     Card,
     CardContent,
@@ -14,17 +14,16 @@ import { Label } from "@/components/ui/label";
 import {
     Bath,
     Key,
-    ShieldAlert,
     Loader2,
     RefreshCw,
     Monitor
 } from "lucide-react";
-import { Badge } from "@/components/ui/badge";
 import { createClient } from "@/lib/supabase/client";
 import { Database } from "@/types/database.types";
 import { useToast } from "@/hooks/use-toast";
 
 type Machine = Database['public']['Tables']['machines']['Row'];
+type AssignmentRow = { machine_id: string; machines: Machine | null };
 
 export default function ContractorDashboard() {
     const [machines, setMachines] = useState<Machine[]>([]);
@@ -35,7 +34,7 @@ export default function ContractorDashboard() {
     const supabase = createClient();
     const { toast } = useToast();
 
-    const fetchMachines = async () => {
+    const fetchMachines = useCallback(async () => {
         setIsLoading(true);
         const { data: { user } } = await supabase.auth.getUser();
         if (!user) return;
@@ -53,17 +52,18 @@ export default function ContractorDashboard() {
             toast({ variant: "destructive", title: "Error", description: error.message });
         } else {
             // Map the machines from the assignment join
-            const assignedMachines = (data || [])
-                .map((a: any) => a.machines)
-                .filter(Boolean);
-            setMachines(assignedMachines as Machine[]);
+            const assignmentRows = (data as unknown as AssignmentRow[] | null) || [];
+            const assignedMachines = assignmentRows
+                .map((a) => a.machines)
+                .filter(Boolean) as Machine[];
+            setMachines(assignedMachines);
         }
         setIsLoading(false);
-    };
+    }, [supabase, toast]);
 
     useEffect(() => {
         fetchMachines();
-    }, []);
+    }, [fetchMachines]);
 
     const handleRedeem = async () => {
         if (!redeemCode || !selectedMachine) {
@@ -88,36 +88,11 @@ export default function ContractorDashboard() {
             } else {
                 toast({ variant: "destructive", title: "Redemption Failed", description: data.error });
             }
-        } catch (error: any) {
-            toast({ variant: "destructive", title: "Error", description: error.message });
+        } catch (error: unknown) {
+            const message = error instanceof Error ? error.message : "Unknown error";
+            toast({ variant: "destructive", title: "Error", description: message });
         } finally {
             setIsRedeeming(false);
-        }
-    };
-
-    const handleManualOverride = async (id: string, name: string) => {
-        if (!confirm(`Are you sure you want to FORCE START ${name}? This action is logged for audit.`)) return;
-
-        try {
-            const activeUntil = new Date();
-            activeUntil.setMinutes(activeUntil.getMinutes() + 15);
-
-            await supabase
-                .from("machines")
-                .update({ active_until: activeUntil.toISOString() } as any)
-                .eq("id", id);
-
-            const { data: { user } } = await supabase.auth.getUser();
-            await supabase.from("device_logs").insert({
-                machine_id: id,
-                actor_id: user?.id,
-                action_type: "MANUAL_OVERRIDE"
-            } as any);
-
-            toast({ title: "Override Successful", description: `Unit ${name} activated manually.` });
-            fetchMachines();
-        } catch (error: any) {
-            toast({ variant: "destructive", title: "Override Failed", description: error.message });
         }
     };
 
@@ -126,7 +101,7 @@ export default function ContractorDashboard() {
             <div className="flex items-center justify-between">
                 <div>
                     <h1 className="text-3xl font-extrabold text-slate-900 tracking-tight">Service Terminal</h1>
-                    <p className="text-slate-500 mt-1">Activate machines for "Done-For-You" customers.</p>
+                    <p className="text-slate-500 mt-1">Activate machines for &quot;Done-For-You&quot; customers.</p>
                 </div>
 
                 <Button variant="ghost" onClick={fetchMachines} className="text-slate-400">
@@ -144,7 +119,7 @@ export default function ContractorDashboard() {
                             <CardTitle>Voucher Redemption</CardTitle>
                         </div>
                         <CardDescription className="text-slate-400">
-                            Enter the customer's 6-digit service code to begin.
+                            Enter the customer&apos;s 6-digit service code to begin.
                         </CardDescription>
                     </CardHeader>
                     <CardContent className="p-8 space-y-8">

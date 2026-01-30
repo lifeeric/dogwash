@@ -1,8 +1,12 @@
-import { createClient } from '@/lib/supabase/server';
+import { createAdminClient, createClient } from '@/lib/supabase/server';
 import { stripe } from '@/lib/stripe';
 import { NextResponse } from 'next/server';
+import { Database } from "@/types/database.types";
 
-export async function POST(request: Request) {
+type ProfileStripe = Pick<Database["public"]["Tables"]["profiles"]["Row"], "stripe_connect_id" | "email" | "role" | "stripe_customer_id">;
+type ProfileUpdate = Database["public"]["Tables"]["profiles"]["Update"];
+
+export async function POST() {
     try {
         const supabase = createClient();
         const { data: { user } } = await supabase.auth.getUser();
@@ -13,11 +17,13 @@ export async function POST(request: Request) {
 
         const { data: profile } = await supabase
             .from('profiles')
-            .select('stripe_connect_id, email, role')
+            .select('stripe_connect_id, email, role, stripe_customer_id')
             .eq('id', user.id)
-            .single() as any;
+            .single();
 
-        if (!profile || profile.role !== 'owner') {
+        const profileRow = profile as ProfileStripe | null;
+
+        if (!profileRow || profileRow.role !== 'owner') {
             return NextResponse.json({ error: 'Only owners can manage subscriptions' }, { status: 403 });
         }
 
@@ -25,25 +31,27 @@ export async function POST(request: Request) {
         // or for the CONNECT account. Usually, platform subscriptions are for the Platform Customer.
         // We'll look up or create a Stripe Customer for this user if it doesn't exist.
 
-        let stripeCustomerId = (profile as any).stripe_customer_id;
+        let stripeCustomerId = profileRow.stripe_customer_id;
 
         if (!stripeCustomerId) {
             // Find customer by email or create
-            const customers = await stripe.customers.list({ email: profile.email, limit: 1 });
+            const customers = await stripe.customers.list({ email: profileRow.email, limit: 1 });
             if (customers.data.length > 0) {
                 stripeCustomerId = customers.data[0].id;
             } else {
                 const customer = await stripe.customers.create({
-                    email: profile.email,
+                    email: profileRow.email,
                     metadata: { supabase_user_id: user.id }
                 });
                 stripeCustomerId = customer.id;
             }
 
             // Update profile with stripe_customer_id
-            await (supabase
-                .from('profiles') as any)
-                .update({ stripe_customer_id: stripeCustomerId })
+            const admin = createAdminClient();
+            const updatePayload: ProfileUpdate = { stripe_customer_id: stripeCustomerId };
+            await admin
+                .from('profiles')
+                .update(updatePayload)
                 .eq('id', user.id);
         }
 
@@ -53,8 +61,9 @@ export async function POST(request: Request) {
         });
 
         return NextResponse.json({ url: session.url });
-    } catch (error: any) {
+    } catch (error: unknown) {
         console.error('Stripe Portal Error:', error);
-        return NextResponse.json({ error: error.message }, { status: 500 });
+        const message = error instanceof Error ? error.message : "Unknown error";
+        return NextResponse.json({ error: message }, { status: 500 });
     }
 }

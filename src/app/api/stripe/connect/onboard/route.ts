@@ -1,8 +1,12 @@
 import { createAdminClient, createClient } from '@/lib/supabase/server';
 import { stripe } from '@/lib/stripe';
 import { NextResponse } from 'next/server';
+import { Database } from "@/types/database.types";
 
-export async function POST(request: Request) {
+type ProfileStripe = Pick<Database["public"]["Tables"]["profiles"]["Row"], "role" | "stripe_connect_id" | "email">;
+type ProfileUpdate = Database["public"]["Tables"]["profiles"]["Update"];
+
+export async function POST() {
     try {
         const supabase = createClient();
         const { data: { user } } = await supabase.auth.getUser();
@@ -16,19 +20,20 @@ export async function POST(request: Request) {
             .from('profiles')
             .select('role, stripe_connect_id, email')
             .eq('id', user.id)
-            .single() as any;
+            .single();
 
-        if (!profile || profile.role !== 'owner') {
+        const profileRow = profile as ProfileStripe | null;
+        if (!profileRow || profileRow.role !== 'owner') {
             return NextResponse.json({ error: 'Only owners can onboard' }, { status: 403 });
         }
 
-        let accountId = profile.stripe_connect_id;
+        let accountId = profileRow.stripe_connect_id;
 
         // 2. Create Stripe Express account if not exists
         if (!accountId) {
             const account = await stripe.accounts.create({
                 type: 'express',
-                email: profile.email,
+                email: profileRow.email,
                 capabilities: {
                     card_payments: { requested: true },
                     transfers: { requested: true },
@@ -38,9 +43,10 @@ export async function POST(request: Request) {
 
             // Update profile with stripe_connect_id
             const admin = createAdminClient();
+            const updatePayload: ProfileUpdate = { stripe_connect_id: accountId };
             const { error: updateError } = await admin
                 .from('profiles')
-                .update({ stripe_connect_id: accountId } as any)
+                .update(updatePayload)
                 .eq('id', user.id);
             if (updateError) {
                 throw updateError;
@@ -56,8 +62,9 @@ export async function POST(request: Request) {
         });
 
         return NextResponse.json({ url: accountLink.url });
-    } catch (error: any) {
+    } catch (error: unknown) {
         console.error('Stripe Onboarding Error:', error);
-        return NextResponse.json({ error: error.message }, { status: 500 });
+        const message = error instanceof Error ? error.message : "Unknown error";
+        return NextResponse.json({ error: message }, { status: 500 });
     }
 }

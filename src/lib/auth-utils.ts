@@ -2,6 +2,11 @@ import { createClient } from "@/lib/supabase/server";
 import { Database } from "@/types/database.types";
 
 type Profile = Database["public"]["Tables"]["profiles"]["Row"];
+type ProfileInsert = Database["public"]["Tables"]["profiles"]["Insert"];
+type Role = Profile["role"];
+
+const isRole = (value: string): value is Role =>
+  value === "admin" || value === "owner" || value === "contractor" || value === "customer";
 
 export async function getUserProfile(): Promise<Profile | null> {
   const supabase = createClient();
@@ -11,29 +16,45 @@ export async function getUserProfile(): Promise<Profile | null> {
     error: authError,
   } = await supabase.auth.getUser();
 
+  if (authError) {
+    console.error(`[Auth Utils] Auth error:`, authError.message);
+  }
+
   if (!user) {
     console.log(`[Auth Utils] No user found.`);
     return null;
   }
 
   // Attempt to fetch profile
-  let { data: profile, error: dbError } = await supabase
+  const { data: profileData, error: dbError } = await supabase
     .from("profiles")
     .select("*")
     .eq("id", user.id)
     .single();
+  let profile: Profile | null = profileData;
 
   // Failsafe: If profile is missing but user exists, create it
   if (dbError && dbError.code === 'PGRST116') {
     console.log(`[Auth Utils] Profile missing for user ${user.id}. Creating default profile...`);
+    if (!user.email) {
+      console.error(`[Auth Utils] Missing email for user ${user.id}.`);
+      return null;
+    }
+
+    const rawRole = typeof user.app_metadata?.role === "string" ? user.app_metadata.role : "";
+    const role: Role = isRole(rawRole) ? rawRole : "customer";
+    const fullName =
+      user.user_metadata?.full_name || user.email.split("@")[0] || "User";
+    const insertPayload: ProfileInsert = {
+      id: user.id,
+      email: user.email,
+      role,
+      full_name: fullName,
+    };
+
     const { data: newProfile, error: insertError } = await supabase
       .from("profiles")
-      .insert({
-        id: user.id,
-        email: user.email!,
-        role: (user.app_metadata?.role as any) || 'customer',
-        full_name: user.user_metadata?.full_name || user.email?.split('@')[0] || 'User'
-      } as any)
+      .insert(insertPayload)
       .select()
       .single();
 
@@ -47,7 +68,7 @@ export async function getUserProfile(): Promise<Profile | null> {
     return null;
   }
 
-  return profile as Profile | null;
+  return profile;
 }
 
 export async function isAdmin() {

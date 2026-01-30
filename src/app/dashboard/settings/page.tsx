@@ -1,44 +1,14 @@
 "use client";
 
-import { useState } from "react";
 import {
-    Bell,
-    Moon,
-    Sun,
-    Monitor,
-    Globe,
     ShieldAlert,
     CreditCard,
-    Smartphone,
-    Layout
+    Smartphone
 } from "lucide-react";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
-import { Label } from "@/components/ui/label";
-import { Switch } from "@/components/ui/switch";
 import { Badge } from "@/components/ui/badge";
-import { Button } from "@/components/ui/button";
-import { useToast } from "@/hooks/use-toast";
 
 export default function SettingsPage() {
-    const { toast } = useToast();
-    const [settings, setSettings] = useState({
-        marketingEmails: false,
-        securityAlerts: true,
-        machineSyncNotifs: true,
-        theme: 'light',
-        language: 'english'
-    });
-
-    const handleToggle = (key: keyof typeof settings) => {
-        setSettings(prev => ({ ...prev, [key]: !prev[key] }));
-        toast({ title: "Preference Saved", description: "Your settings have been updated automatically." });
-    };
-
-    const handleThemeChange = (theme: string) => {
-        setSettings(prev => ({ ...prev, theme }));
-        toast({ title: "Theme Updated", description: `Switched to ${theme} mode.` });
-    };
-
     return (
         <div className="max-w-4xl mx-auto space-y-8 pb-12">
             <div className="flex items-center justify-between">

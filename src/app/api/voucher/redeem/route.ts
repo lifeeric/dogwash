@@ -8,9 +8,25 @@ const supabaseUrl = process.env.NEXT_PUBLIC_SUPABASE_URL!;
 const supabaseServiceKey = process.env.SUPABASE_SERVICE_ROLE_KEY!;
 const supabaseAdmin = createClient<Database>(supabaseUrl, supabaseServiceKey);
 
+type RedeemRequest = {
+    code?: string;
+};
+
+type ProfileRole = Database["public"]["Tables"]["profiles"]["Row"]["role"];
+type MachineUpdate = Database["public"]["Tables"]["machines"]["Update"];
+type ServiceCodeUpdate = Database["public"]["Tables"]["service_codes"]["Update"];
+type DeviceLogInsert = Database["public"]["Tables"]["device_logs"]["Insert"];
+
+type VoucherWithMachine = Database["public"]["Tables"]["service_codes"]["Row"] & {
+    machines: { name: string | null; owner_id: string | null } | null;
+};
+
 export async function POST(request: Request) {
     try {
-        const { code, machine_id } = await request.json(); // machine_id optional if code is unique globally
+        const { code } = (await request.json()) as RedeemRequest;
+        if (!code) {
+            return NextResponse.json({ error: "Voucher code is required." }, { status: 400 });
+        }
 
         // 1. Authenticate User
         const cookieStore = cookies();
@@ -39,7 +55,7 @@ export async function POST(request: Request) {
             .eq("id", user.id)
             .single();
 
-        const userProfile = profile as any;
+        const userProfile = profile as { role: ProfileRole } | null;
 
         if (!userProfile || !['owner', 'contractor', 'admin'].includes(userProfile.role)) {
             return NextResponse.json({ error: "Forbidden" }, { status: 403 });
@@ -53,7 +69,7 @@ export async function POST(request: Request) {
             .eq("status", "pending")
             .single();
 
-        const voucherData = voucher as any;
+        const voucherData = voucher as VoucherWithMachine | null;
 
         if (voucherError || !voucherData) {
             return NextResponse.json({ error: "Invalid or expired code." }, { status: 404 });
@@ -71,9 +87,10 @@ export async function POST(request: Request) {
         const activeUntil = new Date();
         activeUntil.setMinutes(activeUntil.getMinutes() + 30); // 30 mins service
 
+        const machineUpdate: MachineUpdate = { active_until: activeUntil.toISOString(), status: "online" };
         const { error: machineError } = await supabaseAdmin
             .from("machines")
-            .update({ active_until: activeUntil.toISOString(), status: "online" } as any)
+            .update(machineUpdate)
             .eq("id", voucherData.machine_id);
 
         if (machineError) {
@@ -83,9 +100,10 @@ export async function POST(request: Request) {
 
         // 6. Mark Code Used (CRITICAL - prevents reuse)
         console.log('[Voucher API] Marking voucher as used:', code);
+        const voucherUpdate: ServiceCodeUpdate = { status: "used", used_at: new Date().toISOString() };
         const { error: updateError } = await supabaseAdmin
             .from("service_codes")
-            .update({ status: "used", used_at: new Date().toISOString() } as any)
+            .update(voucherUpdate)
             .eq("id", voucherData.id);
 
         if (updateError) {
@@ -97,17 +115,19 @@ export async function POST(request: Request) {
         console.log('[Voucher API] ✓ Voucher marked as used successfully');
 
         // 7. Log
-        await supabaseAdmin.from("device_logs").insert({
+        const logInsert: DeviceLogInsert = {
             machine_id: voucherData.machine_id,
             actor_id: user.id,
             action_type: "VOUCHER_REDEEM",
             metadata: { code, method: "manual_entry" }
-        } as any);
+        };
+        await supabaseAdmin.from("device_logs").insert(logInsert);
 
         console.log('[Voucher API] ✓ Redemption complete for code:', code);
         return NextResponse.json({ success: true, machineName: voucherData.machines?.name });
 
-    } catch (error: any) {
-        return NextResponse.json({ error: error.message }, { status: 500 });
+    } catch (error: unknown) {
+        const message = error instanceof Error ? error.message : "Unknown error";
+        return NextResponse.json({ error: message }, { status: 500 });
     }
 }

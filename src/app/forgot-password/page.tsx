@@ -6,7 +6,7 @@ import { createClient } from "@/lib/supabase/client";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
-import { Card, CardContent, CardDescription, CardFooter, CardHeader, CardTitle } from "@/components/ui/card";
+import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Bath, Loader2, ArrowLeft, MailCheck } from "lucide-react";
 import { useToast } from "@/hooks/use-toast";
 
@@ -39,11 +39,11 @@ export default function ForgotPasswordPage() {
                     description: "Check your inbox for the reset link.",
                 });
             }
-        } catch (error: any) {
+        } catch (error: unknown) {
             toast({
                 variant: "destructive",
                 title: "An error occurred",
-                description: "Something went wrong. Please try again.",
+                description: error instanceof Error ? error.message : "Something went wrong. Please try again.",
             });
         } finally {
             setIsLoading(false);
@@ -70,8 +70,8 @@ export default function ForgotPasswordPage() {
                     <CardTitle className="text-2xl font-bold text-center">Reset Password</CardTitle>
                     <CardDescription className="text-center">
                         {!isSent
-                            ? "Enter your email address and we'll send you a link to reset your password."
-                            : "We've sent a magic link to your email address."}
+                            ? "Enter your email address and we&apos;ll send you a link to reset your password."
+                            : "We&apos;ve sent a magic link to your email address."}
                     </CardDescription>
                 </CardHeader>
                 <CardContent className="bg-white pb-8">
@@ -111,7 +111,7 @@ export default function ForgotPasswordPage() {
                             </div>
                             <p className="font-bold text-slate-900">Email Sent!</p>
                             <p className="text-sm text-slate-500 mt-2">
-                                Didn't receive the email? Check your spam folder or{" "}
+                                Didn&apos;t receive the email? Check your spam folder or{" "}
                                 <button
                                     onClick={() => setIsSent(false)}
                                     className="text-teal-600 font-bold hover:underline"

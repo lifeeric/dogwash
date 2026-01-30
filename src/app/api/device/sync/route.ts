@@ -11,6 +11,9 @@ type DeviceKeyRecord = {
     revoked_at: string | null;
 };
 
+type MachineStatus = Pick<Database["public"]["Tables"]["machines"]["Row"], "active_until" | "status">;
+type MachineUpdate = Database["public"]["Tables"]["machines"]["Update"];
+
 export async function GET(request: Request) {
     const deviceKey = request.headers.get("x-device-key") || request.headers.get("X-Device-Key");
 
@@ -39,19 +42,22 @@ export async function GET(request: Request) {
         .eq("id", keyRecord.machine_id)
         .single();
 
-    if (machineError || !machine) {
+    const machineStatus = machine as MachineStatus | null;
+
+    if (machineError || !machineStatus) {
         return NextResponse.json({ authorized: false, error: "Machine record not found" }, { status: 404 });
     }
 
     // 3. Mark machine as online and update last_sync
+    const updatePayload: MachineUpdate = { status: "online", last_sync: new Date().toISOString() };
     await supabase
         .from("machines")
-        .update({ status: "online", last_sync: new Date().toISOString() } as any)
+        .update(updatePayload)
         .eq("id", keyRecord.machine_id);
 
     // 4. Return the activation status
-    const activeUntilUnix = machine.active_until
-        ? Math.floor(new Date(machine.active_until).getTime() / 1000)
+    const activeUntilUnix = machineStatus.active_until
+        ? Math.floor(new Date(machineStatus.active_until).getTime() / 1000)
         : 0;
 
     return NextResponse.json({
