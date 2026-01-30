@@ -11,7 +11,7 @@ import {
   CheckCircle2,
   Loader2,
   Smartphone,
-  Sparkles,
+  //   Sparkles,
   Zap,
 } from "lucide-react";
 import { Badge } from "@/components/ui/badge";
