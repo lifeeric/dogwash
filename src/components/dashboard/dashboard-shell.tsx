@@ -4,7 +4,7 @@ import { useState } from "react";
 import { Sidebar } from "@/components/dashboard/sidebar";
 import { TopBar } from "@/components/dashboard/top-bar";
 import { Toaster } from "@/components/ui/toaster";
-import { Dialog, DialogContent } from "@/components/ui/dialog";
+import { Dialog, DialogContent, DialogTitle } from "@/components/ui/dialog";
 import { Database } from "@/types/database.types";
 
 type Role = Database["public"]["Tables"]["profiles"]["Row"]["role"];
@@ -28,12 +28,15 @@ export function DashboardShell({ role, profile, children }: DashboardShellProps)
                 </main>
             </div>
             <Dialog open={isMobileNavOpen} onOpenChange={setIsMobileNavOpen}>
-                <DialogContent className="left-0 top-0 h-full w-72 max-w-[80vw] translate-x-0 translate-y-0 rounded-none p-0">
+                <DialogContent
+                    className="fixed left-0 top-0 h-full w-72 max-w-[80vw] !translate-x-0 !translate-y-0 rounded-none p-0 border-none bg-slate-900 duration-300 data-[state=open]:animate-in data-[state=closed]:animate-out data-[state=closed]:slide-out-to-left data-[state=open]:slide-in-from-left"
+                >
+                    <DialogTitle className="sr-only">Mobile Navigation</DialogTitle>
                     <Sidebar
                         role={role}
                         mobile
                         onNavigate={() => setIsMobileNavOpen(false)}
-                        className="h-full"
+                        className="h-full border-none"
                     />
                 </DialogContent>
             </Dialog>

@@ -11,10 +11,11 @@ import {
   CheckCircle2,
   Loader2,
   Smartphone,
-  //   Sparkles,
   Zap,
+  Users,
 } from "lucide-react";
 import { Badge } from "@/components/ui/badge";
+import Link from "next/link";
 import { useToast } from "@/hooks/use-toast";
 import { Database } from "@/types/database.types";
 
@@ -143,6 +144,15 @@ export default function MachinePage() {
 
   return (
     <div className="min-h-screen bg-slate-50 pb-12">
+      <div className="fixed top-4 right-4 z-50">
+        <Link href="/login">
+          <Button variant="outline" size="sm" className="bg-white/20 backdrop-blur-md border-white/30 text-white hover:bg-white/30 rounded-full font-bold px-4">
+            <Users className="w-4 h-4 mr-2" />
+            Staff Login
+          </Button>
+        </Link>
+      </div>
+
       <div className="bg-slate-900 h-48 flex items-center justify-center relative overflow-hidden text-center">
         <div className="absolute top-0 right-0 w-64 h-64 bg-teal-500/10 blur-[80px] rounded-full" />
         <div className="relative">
@@ -209,11 +219,10 @@ export default function MachinePage() {
             <div className="grid grid-cols-1 gap-3">
               <button
                 onClick={() => setServiceType("self_serve")}
-                className={`p-5 rounded-[1.5rem] border-2 transition-all flex items-center justify-between text-left ${
-                  serviceType === "self_serve"
-                    ? "border-teal-600 bg-teal-50/20"
-                    : "border-slate-50 bg-slate-50/30 hover:border-slate-100"
-                }`}
+                className={`p-5 rounded-[1.5rem] border-2 transition-all flex items-center justify-between text-left ${serviceType === "self_serve"
+                  ? "border-teal-600 bg-teal-50/20"
+                  : "border-slate-50 bg-slate-50/30 hover:border-slate-100"
+                  }`}
               >
                 <div className="flex gap-4">
                   <Smartphone
@@ -235,11 +244,10 @@ export default function MachinePage() {
 
               <button
                 onClick={() => setServiceType("done_for_you")}
-                className={`p-5 rounded-[1.5rem] border-2 transition-all flex items-center justify-between text-left ${
-                  serviceType === "done_for_you"
-                    ? "border-blue-600 bg-blue-50/20"
-                    : "border-slate-50 bg-slate-50/30 hover:border-slate-100"
-                }`}
+                className={`p-5 rounded-[1.5rem] border-2 transition-all flex items-center justify-between text-left ${serviceType === "done_for_you"
+                  ? "border-blue-600 bg-blue-50/20"
+                  : "border-slate-50 bg-slate-50/30 hover:border-slate-100"
+                  }`}
               >
                 <div className="flex gap-4">
                   <Zap
@@ -247,7 +255,7 @@ export default function MachinePage() {
                   />
                   <div>
                     <p className="font-bold text-slate-900 leading-tight">
-                      Full Service
+                      Done For You
                     </p>
                     <p className="text-[11px] text-slate-400">
                       Professional Assistance

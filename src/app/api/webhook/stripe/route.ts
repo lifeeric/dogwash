@@ -15,6 +15,7 @@ const supabaseAdmin = createClient<Database>(supabaseUrl, supabaseServiceKey);
 const webhookSecret = process.env.STRIPE_WEBHOOK_SECRET!;
 
 export async function POST(request: Request) {
+    console.log('[Webhook] Request received');
     const body = await request.text();
     const signature = headers().get("stripe-signature");
 

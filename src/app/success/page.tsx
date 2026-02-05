@@ -26,40 +26,25 @@ function SuccessContent() {
                 return;
             }
 
-            // Poll for voucher code (webhook might take a second)
+            // Poll for voucher code via the secure status API
             let attempts = 0;
-            while (attempts < 5) {
-                // First get the transaction to find machine_id and payer_id
-                const { data } = await supabase
-                    .from("transactions")
-                    .select("machine_id, payer_id")
-                    .eq("stripe_session_id", sessionId)
-                    .single();
+            const maxAttempts = 15; // 15 seconds total polling time
 
-                const transaction = data as unknown as { machine_id: string; payer_id: string | null } | null;
+            while (attempts < maxAttempts) {
+                try {
+                    const response = await fetch(`/api/checkout/status?session_id=${sessionId}`);
+                    const data = await response.json();
 
-                if (transaction) {
-                    // Then look up the voucher code from service_codes
-                    if (!transaction.payer_id) {
-                        await new Promise(r => setTimeout(r, 1000));
-                        attempts++;
-                        continue;
-                    }
-
-                    const { data: serviceCode } = await supabase
-                        .from("service_codes")
-                        .select("code")
-                        .eq("machine_id", transaction.machine_id)
-                        .eq("creator_id", transaction.payer_id)
-                        .eq("status", "pending")
-                        .order("created_at", { ascending: false })
-                        .limit(1)
-                        .single();
-
-                    if (serviceCode?.code) {
-                        setVoucherCode(serviceCode.code);
+                    if (data.voucherCode) {
+                        setVoucherCode(data.voucherCode);
                         break;
                     }
+
+                    if (data.error) {
+                        console.error("[SuccessPage] Status API Error:", data.error);
+                    }
+                } catch (err) {
+                    console.error("[SuccessPage] Fetch error:", err);
                 }
 
                 await new Promise(r => setTimeout(r, 1000));
@@ -69,7 +54,7 @@ function SuccessContent() {
         };
 
         fetchTransactionDetails();
-    }, [sessionId, supabase]);
+    }, [sessionId]);
 
     const handleActivateNow = async () => {
         if (!voucherCode) return;

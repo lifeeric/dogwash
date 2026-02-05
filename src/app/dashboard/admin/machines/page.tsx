@@ -29,7 +29,10 @@ import {
     QrCode,
     Loader2,
     RefreshCw,
-    Download
+    Download,
+    UserPlus,
+    XCircle,
+    UserCircle
 } from "lucide-react";
 import { Badge } from "@/components/ui/badge";
 import { createClient } from "@/lib/supabase/client";
@@ -43,6 +46,19 @@ type MachineWithProfile = Database['public']['Tables']['machines']['Row'] & {
         full_name: string | null;
         email: string;
     } | null;
+    machine_assignments: {
+        user_id: string;
+        profiles: {
+            full_name: string | null;
+            email: string;
+        } | null;
+    }[];
+};
+
+type ContractorProfile = {
+    id: string;
+    full_name: string | null;
+    email: string;
 };
 
 type OwnerProfile = Pick<Database["public"]["Tables"]["profiles"]["Row"], "id">;
@@ -51,6 +67,7 @@ type DeviceKeyInsert = Database["public"]["Tables"]["device_keys"]["Insert"];
 
 export default function AdminMachinesPage() {
     const [machines, setMachines] = useState<MachineWithProfile[]>([]);
+    const [contractors, setContractors] = useState<ContractorProfile[]>([]);
     const [isLoading, setIsLoading] = useState(true);
     const [isCreating, setIsCreating] = useState(false);
     const [newMachine, setNewMachine] = useState({
@@ -69,28 +86,48 @@ export default function AdminMachinesPage() {
             .from("machines")
             .select(`
                 *,
-                profiles:owner_id (full_name, email)
+                profiles:owner_id (full_name, email),
+                machine_assignments (
+                    user_id,
+                    profiles:user_id (full_name, email)
+                )
             `)
             .order("created_at", { ascending: false });
 
         if (error) {
             toast({ variant: "destructive", title: "Error", description: error.message });
         } else {
-            setMachines((data as unknown as MachineWithProfile[] | null) || []);
+            setMachines((data as any[] || []).map(m => ({
+                ...m,
+                machine_assignments: m.machine_assignments || []
+            })));
         }
         setIsLoading(false);
     }, [supabase, toast]);
 
+    const fetchContractors = useCallback(async () => {
+        const { data, error } = await supabase
+            .from("profiles")
+            .select("id, full_name, email")
+            .eq("role", "contractor");
+
+        if (error) {
+            console.error("Error fetching contractors:", error);
+        } else {
+            setContractors(data || []);
+        }
+    }, [supabase]);
+
     useEffect(() => {
         fetchMachines();
-    }, [fetchMachines]);
+        fetchContractors();
+    }, [fetchMachines, fetchContractors]);
 
     const handleCreateMachine = async (e: React.FormEvent) => {
         e.preventDefault();
         setIsCreating(true);
 
         try {
-            // 1. Find the owner profile by email
             const { data: owner, error: ownerError } = await supabase
                 .from("profiles")
                 .select("id")
@@ -108,7 +145,6 @@ export default function AdminMachinesPage() {
                 return;
             }
 
-            // 2. Create the machine
             const machineInsert: MachineInsert = {
                 name: newMachine.name,
                 owner_id: ownerRow.id,
@@ -126,7 +162,6 @@ export default function AdminMachinesPage() {
             if (machineError) {
                 toast({ variant: "destructive", title: "Error", description: machineError.message });
             } else if (machine) {
-                // 3. Generate a device key
                 const keyValue = `pk_device_${Math.random().toString(36).substring(2, 15)}${Math.random().toString(36).substring(2, 15)}`;
                 const keyInsert: DeviceKeyInsert = {
                     machine_id: machine.id,
@@ -144,6 +179,26 @@ export default function AdminMachinesPage() {
             const message = error instanceof Error ? error.message : "An unexpected error occurred.";
             toast({ variant: "destructive", title: "Error", description: message });
             setIsCreating(false);
+        }
+    };
+
+    const handleAssignContractor = async (machineId: string, contractorId: string, action: 'ASSIGN' | 'UNASSIGN') => {
+        try {
+            const response = await fetch("/api/admin/assign-contractor", {
+                method: "POST",
+                headers: { "Content-Type": "application/json" },
+                body: JSON.stringify({ machineId, contractorId, action }),
+            });
+            const data = await response.json();
+
+            if (data.success) {
+                toast({ title: action === 'ASSIGN' ? "Assignment Success" : "Assignment Removed" });
+                fetchMachines();
+            } else {
+                toast({ variant: "destructive", title: "Action Failed", description: data.error });
+            }
+        } catch (error: unknown) {
+            toast({ variant: "destructive", title: "Error", description: "Network error." });
         }
     };
 
@@ -199,7 +254,6 @@ export default function AdminMachinesPage() {
         }
     };
 
-    // QR Code Dialog State
     const [selectedQrMachine, setSelectedQrMachine] = useState<MachineWithProfile | null>(null);
     const [qrDataUrl, setQrDataUrl] = useState<string | null>(null);
     const [isQrDialogOpen, setIsQrDialogOpen] = useState(false);
@@ -224,6 +278,10 @@ export default function AdminMachinesPage() {
             toast({ variant: "destructive", title: "QR Error", description: message });
         }
     };
+
+    // Assign Dialog State
+    const [selectedAssignMachine, setSelectedAssignMachine] = useState<MachineWithProfile | null>(null);
+    const [isAssignDialogOpen, setIsAssignDialogOpen] = useState(false);
 
     return (
         <div className="space-y-6">
@@ -314,18 +372,12 @@ export default function AdminMachinesPage() {
                         <RefreshCw className="w-10 h-10 animate-spin" />
                         <p className="font-medium">Loading fleet data...</p>
                     </div>
-                ) : machines.length === 0 ? (
-                    <div className="p-20 flex flex-col items-center justify-center text-slate-400 gap-4">
-                        <Monitor className="w-16 h-16 opacity-20" />
-                        <p className="font-medium text-lg text-slate-500">No machines provisioned yet.</p>
-                        <p className="text-sm">Click the button above to register your first hardware unit.</p>
-                    </div>
                 ) : (
                     <Table>
                         <TableHeader className="bg-slate-50/50">
                             <TableRow className="hover:bg-transparent border-slate-100">
                                 <TableHead className="font-bold text-slate-900 py-6 pl-8">Machine Unit</TableHead>
-                                <TableHead className="font-bold text-slate-900">Owner</TableHead>
+                                <TableHead className="font-bold text-slate-900">Owner & Groomers</TableHead>
                                 <TableHead className="font-bold text-slate-900 text-center">Status</TableHead>
                                 <TableHead className="font-bold text-slate-900">Pricing</TableHead>
                                 <TableHead className="font-bold text-slate-900 text-right pr-8">Actions</TableHead>
@@ -346,8 +398,21 @@ export default function AdminMachinesPage() {
                                         </div>
                                     </TableCell>
                                     <TableCell>
-                                        <div className="flex items-center gap-2">
-                                            <p className="text-sm font-medium text-slate-700">{machine.profiles?.full_name}</p>
+                                        <div className="space-y-1">
+                                            <div className="flex items-center gap-2">
+                                                <UserCircle className="w-3 h-3 text-slate-400" />
+                                                <p className="text-xs font-bold text-slate-700 uppercase tracking-tighter">Owner: {machine.profiles?.full_name || machine.profiles?.email}</p>
+                                            </div>
+                                            <div className="flex flex-wrap gap-1">
+                                                {machine.machine_assignments?.map((a) => (
+                                                    <Badge key={a.user_id} variant="secondary" className="text-[10px] font-bold bg-blue-50 text-blue-600 border-none rounded-lg">
+                                                        {a.profiles?.full_name || 'Groomer'}
+                                                    </Badge>
+                                                ))}
+                                                {machine.machine_assignments?.length === 0 && (
+                                                    <p className="text-[10px] text-slate-400 font-medium">No groomers assigned</p>
+                                                )}
+                                            </div>
                                         </div>
                                     </TableCell>
                                     <TableCell className="text-center">
@@ -373,6 +438,18 @@ export default function AdminMachinesPage() {
                                             <Button
                                                 variant="ghost"
                                                 size="icon"
+                                                onClick={() => {
+                                                    setSelectedAssignMachine(machine);
+                                                    setIsAssignDialogOpen(true);
+                                                }}
+                                                className="text-slate-400 hover:text-blue-600 rounded-xl hover:bg-blue-50"
+                                                title="Assign Groomer"
+                                            >
+                                                <UserPlus className="w-4 h-4" />
+                                            </Button>
+                                            <Button
+                                                variant="ghost"
+                                                size="icon"
                                                 onClick={() => handleViewKey(machine)}
                                                 className="text-slate-400 hover:text-teal-600 rounded-xl hover:bg-teal-50"
                                             >
@@ -386,9 +463,6 @@ export default function AdminMachinesPage() {
                                             >
                                                 <QrCode className="w-4 h-4" />
                                             </Button>
-                                            <Button variant="ghost" size="icon" className="text-slate-400 hover:text-red-600 rounded-xl hover:bg-red-50">
-                                                <Trash2 className="w-4 h-4" />
-                                            </Button>
                                         </div>
                                     </TableCell>
                                 </TableRow>
@@ -397,6 +471,69 @@ export default function AdminMachinesPage() {
                     </Table>
                 )}
             </div>
+
+            {/* Assign Groomer Dialog */}
+            <Dialog open={isAssignDialogOpen} onOpenChange={setIsAssignDialogOpen}>
+                <DialogContent className="rounded-[2rem] sm:max-w-[425px]">
+                    <DialogHeader>
+                        <DialogTitle className="text-2xl font-bold">Assign Groomer</DialogTitle>
+                        <DialogDescription>
+                            Link a groomer (contractor) to <strong>{selectedAssignMachine?.name}</strong>.
+                        </DialogDescription>
+                    </DialogHeader>
+
+                    <div className="py-6 space-y-4">
+                        <Label className="text-xs font-black uppercase tracking-widest text-slate-400">Available Groomers</Label>
+                        <div className="space-y-2 max-h-[300px] overflow-y-auto pr-2">
+                            {contractors.length === 0 ? (
+                                <p className="text-sm text-slate-400 text-center py-4">No contractors found.</p>
+                            ) : (
+                                contractors.map((c) => {
+                                    const isAssigned = selectedAssignMachine?.machine_assignments?.some(a => a.user_id === c.id);
+
+                                    return (
+                                        <div key={c.id} className="flex items-center justify-between p-3 rounded-xl bg-slate-50 border border-slate-100 group transition-all hover:border-blue-200">
+                                            <div>
+                                                <p className="text-sm font-bold text-slate-900">{c.full_name || 'Unnamed'}</p>
+                                                <p className="text-[10px] text-slate-500">{c.email}</p>
+                                            </div>
+                                            {isAssigned ? (
+                                                <Button
+                                                    variant="ghost"
+                                                    size="sm"
+                                                    className="h-8 text-red-500 hover:text-red-600 hover:bg-red-50 rounded-lg px-2 font-bold text-[10px] uppercase"
+                                                    onClick={() => handleAssignContractor(selectedAssignMachine!.id, c.id, 'UNASSIGN')}
+                                                >
+                                                    <XCircle className="w-3 h-3 mr-1" /> Remove
+                                                </Button>
+                                            ) : (
+                                                <Button
+                                                    variant="ghost"
+                                                    size="sm"
+                                                    className="h-8 text-blue-600 hover:text-blue-700 hover:bg-blue-50 rounded-lg px-2 font-bold text-[10px] uppercase"
+                                                    onClick={() => handleAssignContractor(selectedAssignMachine!.id, c.id, 'ASSIGN')}
+                                                >
+                                                    <Plus className="w-3 h-3 mr-1" /> Link Unit
+                                                </Button>
+                                            )}
+                                        </div>
+                                    );
+                                })
+                            )}
+                        </div>
+                    </div>
+
+                    <DialogFooter>
+                        <Button
+                            variant="outline"
+                            onClick={() => setIsAssignDialogOpen(false)}
+                            className="w-full rounded-xl h-12"
+                        >
+                            Done
+                        </Button>
+                    </DialogFooter>
+                </DialogContent>
+            </Dialog>
 
             {/* Device Key Dialog */}
             <Dialog open={isKeyDialogOpen} onOpenChange={setIsKeyDialogOpen}>

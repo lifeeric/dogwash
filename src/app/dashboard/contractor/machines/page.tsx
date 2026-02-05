@@ -21,6 +21,7 @@ import {
 import { createClient } from "@/lib/supabase/client";
 import { Database } from "@/types/database.types";
 import { useToast } from "@/hooks/use-toast";
+import { Switch } from "@/components/ui/switch";
 
 type Machine = Database['public']['Tables']['machines']['Row'];
 type AssignmentRow = { machine_id: string; machines: Machine | null };
@@ -31,6 +32,9 @@ export default function ContractorDashboard() {
     const [redeemCode, setRedeemCode] = useState("");
     const [isRedeeming, setIsRedeeming] = useState(false);
     const [selectedMachine, setSelectedMachine] = useState<string | null>(null);
+    const [customerEmail, setCustomerEmail] = useState("");
+    const [isOverriding, setIsOverriding] = useState<string | null>(null);
+
     const supabase = createClient();
     const { toast } = useToast();
 
@@ -51,7 +55,6 @@ export default function ContractorDashboard() {
         if (error) {
             toast({ variant: "destructive", title: "Error", description: error.message });
         } else {
-            // Map the machines from the assignment join
             const assignmentRows = (data as unknown as AssignmentRow[] | null) || [];
             const assignedMachines = assignmentRows
                 .map((a) => a.machines)
@@ -76,15 +79,15 @@ export default function ContractorDashboard() {
             const response = await fetch("/api/voucher/redeem", {
                 method: "POST",
                 headers: { "Content-Type": "application/json" },
-                body: JSON.stringify({ code: redeemCode }),
+                body: JSON.stringify({ code: redeemCode, machineId: selectedMachine }),
             });
             const data = await response.json();
 
             if (data.success) {
-                toast({ title: "Machine Activated!", description: `${data.machineName} is now running. The service wash has started.` });
+                toast({ title: "Machine Activated!", description: `${data.machineName} is now running.` });
                 setRedeemCode("");
                 setSelectedMachine(null);
-                fetchMachines(); // Refresh machine statuses
+                fetchMachines();
             } else {
                 toast({ variant: "destructive", title: "Redemption Failed", description: data.error });
             }
@@ -96,116 +99,180 @@ export default function ContractorDashboard() {
         }
     };
 
+    const handleOverride = async (machineId: string, currentActiveStatus: boolean) => {
+        const action = currentActiveStatus ? 'STOP' : 'START';
+        setIsOverriding(machineId);
+
+        try {
+            const response = await fetch("/api/machine/override", {
+                method: "POST",
+                headers: { "Content-Type": "application/json" },
+                body: JSON.stringify({
+                    machineId,
+                    action,
+                    customerEmail: customerEmail || null
+                }),
+            });
+            const data = await response.json();
+
+            if (data.success) {
+                toast({
+                    title: action === 'START' ? "Override Activated" : "Override Stopped",
+                    description: data.message
+                });
+                fetchMachines();
+            } else {
+                toast({ variant: "destructive", title: "Override Failed", description: data.error });
+            }
+        } catch (error: unknown) {
+            const message = error instanceof Error ? error.message : "Unknown error";
+            toast({ variant: "destructive", title: "Error", description: message });
+        } finally {
+            setIsOverriding(null);
+        }
+    };
+
+    const now = new Date().toISOString();
+
     return (
         <div className="space-y-8 max-w-5xl mx-auto">
             <div className="flex items-center justify-between">
-                <div>
-                    <h1 className="text-3xl font-extrabold text-slate-900 tracking-tight">Service Terminal</h1>
-                    <p className="text-slate-500 mt-1">Activate machines for &quot;Done-For-You&quot; customers.</p>
+                <div className="flex items-center gap-4">
+                    <div className="w-14 h-14 bg-slate-900 rounded-2xl flex items-center justify-center text-teal-400">
+                        <Monitor className="w-8 h-8" />
+                    </div>
+                    <div>
+                        <h1 className="text-3xl font-extrabold text-slate-900 tracking-tight">Staff Terminal</h1>
+                        <p className="text-slate-500 mt-0.5 font-medium">Provision & Manual Control Panel</p>
+                    </div>
                 </div>
 
-                <Button variant="ghost" onClick={fetchMachines} className="text-slate-400">
-                    <RefreshCw className="w-4 h-4 mr-2" />
-                    Refresh Units
+                <Button variant="outline" onClick={fetchMachines} className="rounded-xl border-slate-200 font-bold hover:bg-slate-50">
+                    <RefreshCw className={`w-4 h-4 mr-2 ${isLoading ? 'animate-spin' : ''}`} />
+                    Sync Units
                 </Button>
             </div>
 
-            <div className="grid lg:grid-cols-2 gap-8">
-                {/* Code Activation Card */}
-                <Card className="rounded-[2.5rem] border-none shadow-xl shadow-slate-200/50 bg-white overflow-hidden">
-                    <CardHeader className="bg-slate-900 text-white p-8">
-                        <div className="flex items-center gap-3 mb-2">
-                            <Key className="text-teal-400 w-5 h-5" />
-                            <CardTitle>Voucher Redemption</CardTitle>
-                        </div>
-                        <CardDescription className="text-slate-400">
-                            Enter the customer&apos;s 6-digit service code to begin.
-                        </CardDescription>
-                    </CardHeader>
-                    <CardContent className="p-8 space-y-8">
-                        <div className="space-y-4">
-                            <Label>1. Select Machine Unit</Label>
-                            <div className="grid grid-cols-1 gap-3">
-                                {isLoading ? (
-                                    <div className="h-20 animate-pulse bg-slate-50 rounded-2xl" />
-                                ) : machines.length === 0 ? (
-                                    <div className="p-4 bg-slate-50 rounded-2xl text-center text-slate-400 text-sm">
-                                        No machines assigned. Contact your owner.
-                                    </div>
-                                ) : (
-                                    <div className="flex flex-wrap gap-2">
-                                        {machines.map((m) => (
-                                            <button
-                                                key={m.id}
-                                                onClick={() => setSelectedMachine(m.id)}
-                                                className={`px-4 py-3 rounded-xl border-2 transition-all flex items-center gap-2 ${selectedMachine === m.id
-                                                    ? "border-teal-600 bg-teal-50 text-teal-700 font-bold"
-                                                    : "border-slate-100 hover:border-slate-300 text-slate-600"
-                                                    }`}
-                                            >
-                                                <Monitor className="w-4 h-4" />
-                                                {m.name}
-                                            </button>
-                                        ))}
-                                    </div>
-                                )}
+            <div className="grid lg:grid-cols-12 gap-8 items-start">
+                {/* 1. Code Activation Card (Priority Grid) */}
+                <div className="lg:col-span-7 space-y-6">
+                    <Card className="rounded-[2.5rem] border-none shadow-2xl shadow-slate-100 bg-white overflow-hidden">
+                        <div className="bg-teal-600 p-8 text-white">
+                            <div className="flex items-center gap-3 mb-2">
+                                <Key className="text-teal-200 w-5 h-5" />
+                                <h3 className="text-2xl font-black">Voucher Sync</h3>
                             </div>
+                            <p className="text-teal-50/80 font-medium">Activate for &apos;Done-For-You&apos; customers.</p>
                         </div>
+                        <CardContent className="p-8 space-y-8">
+                            <div className="space-y-4">
+                                <Label className="text-xs font-black uppercase tracking-widest text-slate-400">Step 1: Target Unit</Label>
+                                <div className="grid grid-cols-1 gap-3">
+                                    {isLoading ? (
+                                        <div className="h-20 animate-pulse bg-slate-50 rounded-2xl" />
+                                    ) : (
+                                        <div className="flex flex-wrap gap-2">
+                                            {machines.map((m) => (
+                                                <button
+                                                    key={m.id}
+                                                    onClick={() => setSelectedMachine(m.id)}
+                                                    className={`px-5 py-4 rounded-2xl border-2 transition-all flex items-center gap-3 text-sm font-bold ${selectedMachine === m.id
+                                                        ? "border-teal-600 bg-teal-50 text-teal-700 shadow-sm"
+                                                        : "border-slate-50 bg-slate-50 text-slate-500 hover:border-slate-200"
+                                                        }`}
+                                                >
+                                                    <div className={`w-3 h-3 rounded-full ${m.status === 'online' ? 'bg-green-500 shadow-[0_0_8px_rgba(34,197,94,0.5)]' : 'bg-slate-300'}`} />
+                                                    {m.name}
+                                                </button>
+                                            ))}
+                                        </div>
+                                    )}
+                                </div>
+                            </div>
 
-                        <div className="space-y-4">
-                            <Label>2. Customer Service Code</Label>
-                            <Input
-                                placeholder="e.g. 882910"
-                                value={redeemCode}
-                                onChange={(e) => setRedeemCode(e.target.value.replace(/\D/g, '').substring(0, 6))}
-                                className="h-16 text-3xl font-black text-center tracking-[0.5em] rounded-2xl bg-slate-50 border-none shadow-inner"
-                            />
-                        </div>
+                            <div className="space-y-4">
+                                <Label className="text-xs font-black uppercase tracking-widest text-slate-400">Step 2: Service Code</Label>
+                                <Input
+                                    placeholder="000000"
+                                    value={redeemCode}
+                                    onChange={(e) => setRedeemCode(e.target.value.replace(/\D/g, '').substring(0, 6))}
+                                    className="h-20 text-4xl font-black text-center tracking-[0.5em] rounded-[1.5rem] bg-slate-50 border-none shadow-inner text-slate-900 focus:ring-teal-500"
+                                />
+                            </div>
 
-                        <Button
-                            onClick={handleRedeem}
-                            disabled={isRedeeming || !selectedMachine || redeemCode.length < 6}
-                            className="w-full h-16 bg-teal-600 hover:bg-teal-700 text-white rounded-2xl text-lg font-bold shadow-lg shadow-teal-600/20"
-                        >
-                            {isRedeeming ? <Loader2 className="w-5 h-5 animate-spin" /> : "Verify & Activate Machine"}
-                        </Button>
-                    </CardContent>
-                </Card>
+                            <Button
+                                onClick={handleRedeem}
+                                disabled={isRedeeming || !selectedMachine || redeemCode.length < 6}
+                                className="w-full h-16 bg-slate-900 hover:bg-black text-white rounded-2xl text-lg font-black shadow-xl"
+                            >
+                                {isRedeeming ? <Loader2 className="w-5 h-5 animate-spin" /> : "Verify & Activate"}
+                            </Button>
+                        </CardContent>
+                    </Card>
+                </div>
 
-                {/* Units Quick Access */}
-                <div className="space-y-6">
-                    <h3 className="text-xl font-bold px-2">Assigned Machines</h3>
-                    <div className="grid grid-cols-1 gap-4">
+                {/* 2. Manual Overrides (Secondary Control) */}
+                <div className="lg:col-span-5 space-y-6">
+                    <div className="px-2">
+                        <h3 className="text-xl font-black text-slate-900 tracking-tight">Manual Overrides</h3>
+                        <p className="text-xs text-slate-400 font-bold uppercase mt-1">Direct Hardware Bypass</p>
+                    </div>
+
+                    <div className="space-y-4 px-2">
+                        <Label className="text-[10px] font-bold text-slate-400 uppercase tracking-widest">Optional: Attribute to Customer (Email)</Label>
+                        <Input
+                            value={customerEmail}
+                            onChange={(e) => setCustomerEmail(e.target.value)}
+                            placeholder="customer@example.com"
+                            className="rounded-xl border-slate-100 bg-white h-10 text-sm shadow-sm"
+                        />
+                    </div>
+
+                    <div className="space-y-4">
                         {isLoading ? (
-                            [1, 2].map((i) => <div key={i} className="h-24 animate-pulse bg-white rounded-[1.5rem]" />)
+                            [1, 2].map((i) => <div key={i} className="h-24 animate-pulse bg-white/50 rounded-[2rem]" />)
                         ) : machines.length === 0 ? (
-                            <div className="p-8 text-center text-slate-400 border border-dashed rounded-[2rem]">
-                                No assigned units.
+                            <div className="p-12 text-center text-slate-400 border-2 border-dashed border-slate-100 rounded-[2.5rem] bg-slate-50/30 font-medium">
+                                No units assigned.
                             </div>
                         ) : (
-                            machines.map((machine) => (
-                                <div key={machine.id} className="bg-white p-5 rounded-[2rem] border border-slate-100 shadow-sm flex items-center justify-between group hover:shadow-md transition-all">
-                                    <div className="flex items-center gap-4">
-                                        <div className="w-12 h-12 bg-slate-50 rounded-2xl flex items-center justify-center text-slate-400 group-hover:bg-blue-50 group-hover:text-blue-600 transition-colors">
-                                            <Bath className="w-6 h-6" />
-                                        </div>
-                                        <div>
-                                            <p className="font-bold text-slate-900">{machine.name}</p>
-                                            <div className="flex items-center gap-2 mt-0.5">
-                                                <span className={`w-1.5 h-1.5 rounded-full ${machine.status === 'online' ? 'bg-green-500' : 'bg-slate-300'}`} />
-                                                <span className="text-[10px] font-bold text-slate-400 uppercase tracking-tighter">{machine.status}</span>
+                            machines.map((machine) => {
+                                const isActive = machine.active_until && machine.active_until > now;
+
+                                return (
+                                    <div key={machine.id} className="bg-white p-6 rounded-[2.5rem] border border-slate-50 shadow-sm flex items-center justify-between transition-all hover:shadow-lg">
+                                        <div className="flex items-center gap-4">
+                                            <div className={`w-14 h-14 rounded-2xl flex items-center justify-center shadow-inner ${isActive ? 'bg-orange-50 text-orange-600' : 'bg-slate-50 text-slate-300'}`}>
+                                                <Bath className="w-7 h-7" />
+                                            </div>
+                                            <div>
+                                                <p className="font-black text-slate-900 leading-tight">{machine.name}</p>
+                                                <p className="text-[10px] font-bold text-slate-400 uppercase tracking-tight mt-0.5">
+                                                    {isActive ? '● Force Active' : '○ Standby'}
+                                                </p>
                                             </div>
                                         </div>
+
+                                        <div className="flex flex-col items-end gap-2">
+                                            {isOverriding === machine.id ? (
+                                                <Loader2 className="w-5 h-5 animate-spin text-slate-400" />
+                                            ) : (
+                                                <Switch
+                                                    checked={!!isActive}
+                                                    onCheckedChange={() => handleOverride(machine.id, !!isActive)}
+                                                    className="data-[state=checked]:bg-orange-500"
+                                                />
+                                            )}
+                                        </div>
                                     </div>
-
-
-
-                                    <Monitor className="w-4 h-4 mr-2" />
-
-
-                                </div>
-                            ))
+                                );
+                            })
                         )}
+                        <div className="p-4 bg-orange-50/50 rounded-2xl border border-orange-100 mt-4">
+                            <p className="text-[10px] font-bold text-orange-700 leading-relaxed uppercase tracking-tight">
+                                ⚠ Overrides bypass payment. All actions are logged under your identity for auditing.
+                            </p>
+                        </div>
                     </div>
                 </div>
             </div>
