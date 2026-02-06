@@ -14,7 +14,8 @@ import {
     Loader2,
     Plus,
     ChevronRight,
-    Key
+    Key,
+    AlertCircle
 } from "lucide-react";
 import {
     Dialog,
@@ -32,6 +33,7 @@ import { createClient } from "@/lib/supabase/client";
 import { Database } from "@/types/database.types";
 import { useToast } from "@/hooks/use-toast";
 import Link from "next/link";
+import { getMachineStatus } from "@/lib/machine-utils";
 
 type Machine = Database["public"]["Tables"]["machines"]["Row"];
 type Assignment = {
@@ -328,11 +330,7 @@ export default function OwnerMachinesPage() {
                                         <Monitor className="w-6 h-6" />
                                     </div>
                                     {(() => {
-                                        // Dynamic Heartbeat Check
-                                        const lastSyncTime = machine.last_sync ? new Date(machine.last_sync).getTime() : 0;
-                                        const nowTime = new Date().getTime();
-                                        // Consider offline if no sync in last 2 minutes
-                                        const isActuallyOnline = (nowTime - lastSyncTime) < (2 * 60 * 1000);
+                                        const isActuallyOnline = getMachineStatus(machine.last_sync, machine.status) === "online";
 
                                         return isActuallyOnline ? (
                                             <Badge className="bg-green-100 text-green-700 hover:bg-green-100 rounded-lg px-2 border-none">
@@ -340,7 +338,8 @@ export default function OwnerMachinesPage() {
                                                 Online
                                             </Badge>
                                         ) : (
-                                            <Badge variant="outline" className="text-slate-400 border-slate-200 rounded-lg px-2">
+                                            <Badge variant="outline" className="text-red-500 border-red-200 bg-red-50 rounded-lg px-2 flex items-center">
+                                                <AlertCircle className="w-3 h-3 mr-1.5" />
                                                 Offline
                                             </Badge>
                                         );

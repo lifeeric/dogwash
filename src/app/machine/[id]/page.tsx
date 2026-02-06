@@ -18,6 +18,7 @@ import { Badge } from "@/components/ui/badge";
 import Link from "next/link";
 import { useToast } from "@/hooks/use-toast";
 import { Database } from "@/types/database.types";
+import { getMachineStatus } from "@/lib/machine-utils";
 
 type MachineWithOwner = Database["public"]["Tables"]["machines"]["Row"] & {
   profiles: { full_name: string | null } | null;
@@ -142,6 +143,9 @@ export default function MachinePage() {
     );
   }
 
+  const heartbeatStatus = getMachineStatus(machine.last_sync, machine.status);
+  const isOnline = heartbeatStatus === "online";
+
   return (
     <div className="min-h-screen bg-slate-50 pb-12">
       <div className="fixed top-4 right-4 z-50">
@@ -196,7 +200,7 @@ export default function MachinePage() {
         <Card className="rounded-[2.5rem] border-none shadow-xl overflow-hidden">
           <CardHeader className="text-center pt-8 bg-white border-b border-slate-50">
             <div className="flex justify-center mb-4">
-              {machine.status === "online" ? (
+              {isOnline ? (
                 <Badge className="bg-green-100 text-green-700 hover:bg-green-100 rounded-full px-4 py-1 text-[10px] font-black uppercase tracking-widest">
                   <span className="w-1.5 h-1.5 bg-green-500 rounded-full mr-2 animate-pulse" />
                   System Online
@@ -204,8 +208,9 @@ export default function MachinePage() {
               ) : (
                 <Badge
                   variant="outline"
-                  className="text-orange-500 border-orange-200 rounded-full px-4 py-1 text-[10px] font-black uppercase tracking-widest"
+                  className="text-red-500 border-red-200 bg-red-50 rounded-full px-4 py-1 text-[10px] font-black uppercase tracking-widest"
                 >
+                  <AlertCircle className="w-3 h-3 mr-2 text-red-500" />
                   Offline
                 </Badge>
               )}
@@ -270,14 +275,14 @@ export default function MachinePage() {
 
             <Button
               onClick={() => handleCheckout("direct")}
-              disabled={isProcessing || machine.status === "offline"}
+              disabled={isProcessing || !isOnline}
               size="lg"
-              className={`w-full h-16 rounded-2xl text-lg font-black shadow-lg transition-all active:scale-95 mt-4 ${serviceType === "self_serve" ? "bg-teal-600" : "bg-blue-600"}`}
+              className={`w-full h-16 rounded-2xl text-lg font-black shadow-lg transition-all active:scale-95 mt-4 ${!isOnline ? 'bg-slate-200 text-slate-400' : (serviceType === "self_serve" ? "bg-teal-600" : "bg-blue-600")}`}
             >
               {isProcessing ? (
                 <Loader2 className="animate-spin" />
               ) : (
-                "Pay & Start Now"
+                isOnline ? "Pay & Start Now" : "Currently Offline"
               )}
             </Button>
 

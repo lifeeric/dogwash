@@ -40,6 +40,7 @@ import { Database } from "@/types/database.types";
 import { useToast } from "@/hooks/use-toast";
 import QRCode from "qrcode";
 import Image from "next/image";
+import { getMachineStatus } from "@/lib/machine-utils";
 
 type MachineWithProfile = Database['public']['Tables']['machines']['Row'] & {
     profiles: {
@@ -416,13 +417,13 @@ export default function AdminMachinesPage() {
                                         </div>
                                     </TableCell>
                                     <TableCell className="text-center">
-                                        {machine.status === "online" ? (
+                                        {getMachineStatus(machine.last_sync, machine.status) === "online" ? (
                                             <Badge className="bg-green-100 text-green-700 hover:bg-green-100 rounded-lg px-2 shadow-none border-none">
                                                 <span className="w-1.5 h-1.5 bg-green-500 rounded-full mr-1.5 animate-pulse" />
                                                 Online
                                             </Badge>
                                         ) : (
-                                            <Badge variant="outline" className="text-slate-500 border-slate-200 rounded-lg px-2">
+                                            <Badge variant="outline" className="text-red-500 border-red-200 bg-red-50 rounded-lg px-2">
                                                 Offline
                                             </Badge>
                                         )}

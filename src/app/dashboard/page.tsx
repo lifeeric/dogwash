@@ -10,17 +10,15 @@ import {
 import {
     Bath,
     Monitor,
-    ArrowUpRight,
     TrendingUp,
     CreditCard,
-    AlertTriangle,
-    Clock
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
 import { createClient } from "@/lib/supabase/server";
 import Link from "next/link";
 import { Database } from "@/types/database.types";
+import { getMachineStatus, isMachineOnline } from "@/lib/machine-utils";
 
 type Machine = Database['public']['Tables']['machines']['Row'];
 type DeviceLog = Database['public']['Tables']['device_logs']['Row'] & {
@@ -47,7 +45,6 @@ export default async function DashboardPage() {
 
     const now = new Date().toISOString();
 
-    // 1. Fetch Revenue (Filtered by role)
     // 1. Fetch Revenue (Filtered by role)
     // We now use the 'transactions' ledger for accurate financial reporting
     let revenueQuery = supabase
@@ -82,10 +79,17 @@ export default async function DashboardPage() {
     }
 
     const { data: machinesData } = await machinesQuery;
-    const machines = (machinesData as Machine[] | null) || [];
+    const rawMachines = (machinesData as Machine[] | null) || [];
+
+    // Apply real-time heartbeat status
+    const machines = rawMachines.map(m => ({
+        ...m,
+        heartbeatStatus: getMachineStatus(m.last_sync, m.status)
+    }));
+
     const totalMachines = machines.length;
     const activeSessions = machines.filter(m => m.active_until && m.active_until > now).length;
-    const offlineMachines = machines.filter(m => m.status === "offline").length;
+    const offlineMachines = machines.filter(m => m.heartbeatStatus === "offline").length;
 
     // 3. Recent Activity
     let activityQuery = supabase
@@ -205,31 +209,32 @@ export default async function DashboardPage() {
                                 const isActive = machine.active_until && machine.active_until > now;
                                 const diffMs = machine.active_until ? new Date(machine.active_until).getTime() - new Date().getTime() : 0;
                                 const diffMins = Math.max(0, Math.floor(diffMs / 60000));
+                                const isOnline = machine.heartbeatStatus === "online";
 
                                 return (
                                     <Card key={machine.id} className="border-none shadow-sm rounded-[2.5rem] overflow-hidden group hover:shadow-xl hover:-translate-y-1 transition-all duration-300 bg-white">
                                         <CardContent className="p-8">
                                             <div className="flex items-start justify-between mb-6">
-                                                <div className={`w-14 h-14 rounded-2xl flex items-center justify-center shadow-inner ${machine.status === 'online' ? 'bg-teal-50 text-teal-600' : 'bg-slate-50 text-slate-300'}`}>
+                                                <div className={`w-14 h-14 rounded-2xl flex items-center justify-center shadow-inner ${isOnline ? 'bg-teal-50 text-teal-600' : 'bg-slate-50 text-slate-300'}`}>
                                                     <Monitor className="w-7 h-7" />
                                                 </div>
                                                 <div className={`px-4 py-1.5 rounded-full text-[10px] font-black uppercase tracking-widest ${isActive ? 'bg-green-100 text-green-700 animate-pulse' : 'bg-slate-100 text-slate-500'}`}>
-                                                    {isActive ? 'Washing' : 'Idle'}
+                                                    {isActive ? 'Washing' : (isOnline ? 'Idle' : 'Offline')}
                                                 </div>
                                             </div>
 
                                             <div className="space-y-1">
                                                 <h4 className="text-xl font-black text-slate-900">{machine.name}</h4>
                                                 <p className="text-xs text-slate-500 font-medium uppercase tracking-tight">
-                                                    {machine.status === 'online' ? '● System Online' : '○ Offline'}
+                                                    {isOnline ? '● System Online' : '○ System Offline'}
                                                 </p>
                                             </div>
 
                                             <div className="pt-6 mt-6 border-t border-slate-50 flex items-center justify-between">
                                                 <div className="text-left">
-                                                    <p className="text-[10px] font-black text-slate-400 uppercase tracking-tighter">Status</p>
-                                                    <p className="font-bold text-slate-900">
-                                                        {isActive ? `${diffMins}m Left` : 'Available'}
+                                                    <p className="text-[10px] font-black text-slate-400 uppercase tracking-tighter">Availability</p>
+                                                    <p className={`font-bold ${isOnline ? 'text-slate-900' : 'text-red-500'}`}>
+                                                        {isActive ? `${diffMins}m Left` : (isOnline ? 'Available' : 'Unavailable')}
                                                     </p>
                                                 </div>
                                                 <Link href={profile.role === 'admin' ? `/dashboard/admin/machines` : `/dashboard/owner/machines`}>
