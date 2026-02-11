@@ -134,8 +134,8 @@ export default function AdminLogsPage() {
                                         </TableCell>
                                         <TableCell>
                                             <div className="text-xs">
-                                                <p className="font-bold text-slate-700">{log.profiles?.full_name || log.payer?.full_name || 'System'}</p>
-                                                <p className="text-slate-400">{log.profiles?.email || log.payer?.email}</p>
+                                                <p className="font-bold text-slate-700">{log.profiles?.full_name || log.payer?.full_name || log.profiles?.email || log.payer?.email || 'System'}</p>
+                                                {(log.profiles?.full_name || log.payer?.full_name) && <p className="text-slate-400">{log.profiles?.email || log.payer?.email}</p>}
                                             </div>
                                         </TableCell>
                                         <TableCell className="text-[10px] font-mono text-slate-400">

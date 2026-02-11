@@ -46,7 +46,7 @@ export function Sidebar({
       title: "Dashboard",
       icon: LayoutDashboard,
       href: "/dashboard",
-      roles: ["admin", "owner", "contractor"],
+      roles: ["admin", "owner"],
     },
     {
       title: "Fleet Management",
@@ -101,7 +101,7 @@ export function Sidebar({
       title: "Settings",
       icon: Settings,
       href: "/dashboard/settings",
-      roles: ["admin", "owner", "contractor"],
+      roles: ["admin", "owner"],
     },
   ];
 

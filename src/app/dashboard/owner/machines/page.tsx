@@ -15,7 +15,9 @@ import {
     Plus,
     ChevronRight,
     Key,
-    AlertCircle
+    AlertCircle,
+    Settings,
+    Trash2
 } from "lucide-react";
 import {
     Dialog,
@@ -34,6 +36,10 @@ import { Database } from "@/types/database.types";
 import { useToast } from "@/hooks/use-toast";
 import Link from "next/link";
 import { getMachineStatus } from "@/lib/machine-utils";
+import QRCode from "qrcode";
+import Image from "next/image";
+import { useState as useReactState } from "react";
+import { Download } from "lucide-react";
 
 type Machine = Database["public"]["Tables"]["machines"]["Row"];
 type Assignment = {
@@ -260,6 +266,75 @@ export default function OwnerMachinesPage() {
         }
     };
 
+    // --- New Owner Capabilities (Pricing & QR) ---
+    const [isPricingDialogOpen, setIsPricingDialogOpen] = useState(false);
+    const [selectedPricingMachine, setSelectedPricingMachine] = useState<Machine | null>(null);
+    const [pricingForm, setPricingForm] = useState({ self_serve: 15, service: 35 });
+    const [isUpdatingPricing, setIsUpdatingPricing] = useState(false);
+
+    const [isQrDialogOpen, setIsQrDialogOpen] = useState(false);
+    const [selectedQrMachine, setSelectedQrMachine] = useState<Machine | null>(null);
+    const [qrDataUrl, setQrDataUrl] = useState<string | null>(null);
+
+    const handleOpenPricing = (machine: Machine) => {
+        setSelectedPricingMachine(machine);
+        setPricingForm({
+            self_serve: machine.price_self_serve || 15,
+            service: machine.price_service || 35
+        });
+        setIsPricingDialogOpen(true);
+    };
+
+    const handleUpdatePricing = async (e: React.FormEvent) => {
+        e.preventDefault();
+        if (!selectedPricingMachine) return;
+        setIsUpdatingPricing(true);
+
+        try {
+            const response = await fetch("/api/machine/update-pricing", {
+                method: "POST",
+                headers: { "Content-Type": "application/json" },
+                body: JSON.stringify({
+                    machineId: selectedPricingMachine.id,
+                    priceSelfServe: pricingForm.self_serve,
+                    priceService: pricingForm.service
+                }),
+            });
+            const data = await response.json();
+
+            if (!data.success) throw new Error(data.error || "Failed to update pricing");
+
+            toast({ title: "Pricing Updated", description: "Your machine pricing has been synchronized." });
+            setIsPricingDialogOpen(false);
+            fetchMachines();
+        } catch (error: any) {
+            toast({ variant: "destructive", title: "Update Failed", description: error.message });
+        } finally {
+            setIsUpdatingPricing(false);
+        }
+    };
+
+    const handleViewQr = async (machine: Machine) => {
+        setSelectedQrMachine(machine);
+        setIsQrDialogOpen(true);
+        try {
+            const baseUrl = process.env.NEXT_PUBLIC_APP_URL || (typeof window !== "undefined" ? window.location.origin : "");
+            const machineUrl = `${baseUrl}/machine/${machine.id}`;
+            const url = await QRCode.toDataURL(machineUrl, {
+                width: 400,
+                margin: 2,
+                color: {
+                    dark: "#0f172a",
+                    light: "#ffffff"
+                }
+            });
+            setQrDataUrl(url);
+        } catch (error: unknown) {
+            const message = error instanceof Error ? error.message : "Failed to generate QR code.";
+            toast({ variant: "destructive", title: "QR Error", description: message });
+        }
+    };
+
     return (
         <div className="space-y-8">
             <div className="flex items-center justify-between">
@@ -350,33 +425,64 @@ export default function OwnerMachinesPage() {
                                 <p className="text-xs font-mono text-slate-400 mt-1">{machine.id}</p>
 
                                 <div className="grid grid-cols-2 gap-4 mt-6">
-                                    <div className="bg-slate-50 rounded-2xl p-3">
+                                    <button
+                                        onClick={() => handleOpenPricing(machine)}
+                                        className="bg-slate-50 rounded-2xl p-3 text-left hover:bg-teal-50 hover:ring-1 hover:ring-teal-200 transition-all group/pricing"
+                                    >
                                         <p className="text-[10px] text-slate-400 font-bold uppercase mb-1">Self-Serve</p>
-                                        <p className="text-lg font-bold text-slate-900">${machine.price_self_serve}.00</p>
-                                    </div>
-                                    <div className="bg-slate-50 rounded-2xl p-3">
+                                        <div className="flex items-center justify-between">
+                                            <p className="text-lg font-bold text-slate-900">${machine.price_self_serve}.00</p>
+                                            <Settings className="w-3 h-3 text-slate-300 group-hover/pricing:text-teal-600" />
+                                        </div>
+                                    </button>
+                                    <button
+                                        onClick={() => handleOpenPricing(machine)}
+                                        className="bg-slate-50 rounded-2xl p-3 text-left hover:bg-blue-50 hover:ring-1 hover:ring-blue-200 transition-all group/pricing"
+                                    >
                                         <p className="text-[10px] text-slate-400 font-bold uppercase mb-1">Service</p>
-                                        <p className="text-lg font-bold text-teal-600">${machine.price_service}.00</p>
-                                    </div>
+                                        <div className="flex items-center justify-between">
+                                            <p className="text-lg font-bold text-blue-600">${machine.price_service}.00</p>
+                                            <Settings className="w-3 h-3 text-slate-300 group-hover/pricing:text-blue-600" />
+                                        </div>
+                                    </button>
                                 </div>
                             </div>
 
                             <div className="border-t border-slate-50 bg-slate-50/50 p-4 flex items-center justify-between">
                                 <div className="flex -space-x-2">
                                     {(assignments[machine.id] || []).map((a) => (
-                                        <div
-                                            key={a.id}
-                                            title={`${a.profiles?.full_name || 'Unknown'} (${a.profiles?.email || 'No Email'})`}
-                                            className="w-8 h-8 rounded-full bg-white border-2 border-slate-50 flex items-center justify-center text-[10px] font-bold text-slate-400 group/avatar relative"
-                                        >
-                                            {a.profiles?.full_name?.charAt(0) || '?'}
-                                            <button
-                                                onClick={() => handleRemoveAssignment(a.id)}
-                                                className="absolute -top-1 -right-1 w-4 h-4 bg-red-500 text-white rounded-full hidden group-hover/avatar:flex items-center justify-center scale-75"
-                                            >
-                                                ×
-                                            </button>
-                                        </div>
+                                        <Dialog key={a.id}>
+                                            <DialogTrigger asChild>
+                                                <div
+                                                    title={a.profiles?.full_name ? `${a.profiles.full_name} (${a.profiles.email})` : a.profiles?.email || 'Unknown Contractor'}
+                                                    className="w-8 h-8 rounded-full bg-white border-2 border-slate-50 flex items-center justify-center text-[10px] font-bold text-slate-400 group/avatar relative cursor-pointer hover:border-red-200 transition-colors"
+                                                >
+                                                    {a.profiles?.full_name?.charAt(0) || '?'}
+                                                </div>
+                                            </DialogTrigger>
+                                            <DialogContent className="rounded-[2rem] sm:max-w-xs">
+                                                <DialogHeader>
+                                                    <DialogTitle className="text-xl font-bold">Manage Access</DialogTitle>
+                                                    <DialogDescription>
+                                                        Revoke machine access for this contractor?
+                                                    </DialogDescription>
+                                                </DialogHeader>
+                                                <div className="bg-slate-50 p-4 rounded-2xl space-y-1">
+                                                    <p className="font-bold text-slate-900">{a.profiles?.full_name || a.profiles?.email}</p>
+                                                    {a.profiles?.full_name && <p className="text-xs text-slate-500">{a.profiles?.email}</p>}
+                                                </div>
+                                                <DialogFooter>
+                                                    <Button
+                                                        variant="destructive"
+                                                        className="w-full h-12 rounded-xl font-bold"
+                                                        onClick={() => handleRemoveAssignment(a.id)}
+                                                    >
+                                                        <Trash2 className="w-4 h-4 mr-2" />
+                                                        Remove Access
+                                                    </Button>
+                                                </DialogFooter>
+                                            </DialogContent>
+                                        </Dialog>
                                     ))}
                                     <Dialog open={assigningMachine?.id === machine.id} onOpenChange={(open) => !open && setAssigningMachine(null)}>
                                         <DialogTrigger asChild>
@@ -418,11 +524,14 @@ export default function OwnerMachinesPage() {
                                     </Dialog>
                                 </div>
                                 <div className="flex items-center gap-2">
-                                    <Link href={`/machine/${machine.id}`} target="_blank">
-                                        <Button variant="ghost" size="sm" className="text-slate-500 font-bold text-xs hover:text-teal-600 transition-colors">
-                                            <QrCode className="w-4 h-4" />
-                                        </Button>
-                                    </Link>
+                                    <Button
+                                        variant="ghost"
+                                        size="sm"
+                                        onClick={() => handleViewQr(machine)}
+                                        className="text-slate-500 font-bold text-xs hover:text-teal-600 transition-colors"
+                                    >
+                                        <QrCode className="w-4 h-4" />
+                                    </Button>
                                     <Button variant="ghost" size="sm" className="text-slate-400 hover:text-slate-900 transition-colors">
                                         <ChevronRight className="w-5 h-5" />
                                     </Button>
@@ -487,6 +596,110 @@ export default function OwnerMachinesPage() {
                     </div>
                 </CardContent>
             </Card>
+
+            {/* Edit Pricing Dialog */}
+            <Dialog open={isPricingDialogOpen} onOpenChange={setIsPricingDialogOpen}>
+                <DialogContent className="rounded-[2rem] sm:max-w-md">
+                    <form onSubmit={handleUpdatePricing}>
+                        <DialogHeader>
+                            <DialogTitle className="text-2xl font-bold">Edit Machine Pricing</DialogTitle>
+                            <DialogDescription>
+                                Set the base prices for <strong>{selectedPricingMachine?.name}</strong>.
+                                Changes take effect immediately for all customers.
+                            </DialogDescription>
+                        </DialogHeader>
+                        <div className="py-8 space-y-6">
+                            <div className="space-y-3">
+                                <Label className="text-xs font-black uppercase tracking-widest text-slate-400">Self-Serve Price ($)</Label>
+                                <div className="relative">
+                                    <span className="absolute left-4 top-1/2 -translate-y-1/2 font-bold text-slate-400">$</span>
+                                    <Input
+                                        type="number"
+                                        value={pricingForm.self_serve}
+                                        onChange={(e) => setPricingForm({ ...pricingForm, self_serve: parseInt(e.target.value) })}
+                                        className="rounded-2xl h-14 pl-10 text-lg font-bold bg-slate-50 border-none focus:bg-white transition-all shadow-inner"
+                                        required
+                                    />
+                                </div>
+                            </div>
+                            <div className="space-y-3">
+                                <Label className="text-xs font-black uppercase tracking-widest text-slate-400">Done For You Price ($)</Label>
+                                <div className="relative">
+                                    <span className="absolute left-4 top-1/2 -translate-y-1/2 font-bold text-slate-400">$</span>
+                                    <Input
+                                        type="number"
+                                        value={pricingForm.service}
+                                        onChange={(e) => setPricingForm({ ...pricingForm, service: parseInt(e.target.value) })}
+                                        className="rounded-2xl h-14 pl-10 text-lg font-bold bg-slate-50 border-none focus:bg-white transition-all shadow-inner"
+                                        required
+                                    />
+                                </div>
+                            </div>
+                        </div>
+                        <DialogFooter>
+                            <Button
+                                type="submit"
+                                disabled={isUpdatingPricing}
+                                className="w-full h-14 rounded-2xl bg-teal-600 hover:bg-teal-700 text-white font-black text-lg shadow-lg shadow-teal-600/20"
+                            >
+                                {isUpdatingPricing ? <Loader2 className="w-6 h-6 animate-spin" /> : "Save Pricing Configuration"}
+                            </Button>
+                        </DialogFooter>
+                    </form>
+                </DialogContent>
+            </Dialog>
+
+            {/* QR Code Dialog (Owner) */}
+            <Dialog open={isQrDialogOpen} onOpenChange={setIsQrDialogOpen}>
+                <DialogContent className="rounded-[2rem] sm:max-w-[425px]">
+                    <DialogHeader>
+                        <DialogTitle className="text-2xl font-bold">Activation QR Code</DialogTitle>
+                        <DialogDescription>
+                            Scan this code with a smartphone to activate <strong>{selectedQrMachine?.name}</strong>.
+                        </DialogDescription>
+                    </DialogHeader>
+
+                    <div className="py-8 flex flex-col items-center justify-center">
+                        <div className="p-4 bg-white rounded-[2rem] shadow-inner border border-slate-100">
+                            {qrDataUrl ? (
+                                <Image
+                                    src={qrDataUrl}
+                                    alt="Machine activation QR code"
+                                    width={256}
+                                    height={256}
+                                    className="w-64 h-64 rounded-xl"
+                                    unoptimized
+                                />
+                            ) : (
+                                <div className="w-64 h-64 flex items-center justify-center text-slate-400">
+                                    <Loader2 className="w-10 h-10 animate-spin" />
+                                </div>
+                            )}
+                        </div>
+                        <p className="mt-6 text-sm font-bold text-slate-900 truncate max-w-full px-4">
+                            ID: {selectedQrMachine?.id}
+                        </p>
+                        <p className="text-[10px] text-slate-400 uppercase font-bold tracking-widest mt-1">
+                            Physical Machine Tag Required
+                        </p>
+                    </div>
+
+                    <DialogFooter>
+                        <Button
+                            onClick={() => {
+                                const link = document.createElement('a');
+                                link.download = `QR-${selectedQrMachine?.name}.png`;
+                                link.href = qrDataUrl || '';
+                                link.click();
+                            }}
+                            className="w-full bg-slate-900 hover:bg-black text-white rounded-xl h-12 font-bold"
+                        >
+                            <Download className="w-4 h-4 mr-2" />
+                            Download QR Image
+                        </Button>
+                    </DialogFooter>
+                </DialogContent>
+            </Dialog>
         </div>
     );
 }

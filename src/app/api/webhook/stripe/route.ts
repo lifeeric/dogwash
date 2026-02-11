@@ -139,6 +139,31 @@ export async function POST(request: Request) {
         } else {
             console.log('[Webhook] ✓ Transaction created with voucher code:', voucherCode);
         }
+
+        // 4. Record Device Log for Activity Feed
+        console.log('[Webhook] Recording device log for activity feed...');
+        const logInsert = {
+            machine_id,
+            payer_id: payerId,
+            actor_id: payerId, // If null, indicates guest/system
+            action_type: 'SELF_SERVE',
+            metadata: {
+                method: "stripe",
+                session_id: session.id,
+                voucher_code: voucherCode,
+                email: customer_email || session.customer_details?.email
+            }
+        };
+
+        const { error: logError } = await supabaseAdmin
+            .from("device_logs")
+            .insert(logInsert as any);
+
+        if (logError) {
+            console.error('[Webhook] ERROR recording device log:', logError);
+        } else {
+            console.log('[Webhook] ✓ Device log recorded for email:', customer_email || session.customer_details?.email);
+        }
     }
 
     return NextResponse.json({ received: true });

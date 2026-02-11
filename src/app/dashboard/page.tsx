@@ -215,10 +215,10 @@ export default async function DashboardPage() {
                                     <Card key={machine.id} className="border-none shadow-sm rounded-[2.5rem] overflow-hidden group hover:shadow-xl hover:-translate-y-1 transition-all duration-300 bg-white">
                                         <CardContent className="p-8">
                                             <div className="flex items-start justify-between mb-6">
-                                                <div className={`w-14 h-14 rounded-2xl flex items-center justify-center shadow-inner ${isOnline ? 'bg-teal-50 text-teal-600' : 'bg-slate-50 text-slate-300'}`}>
+                                                <div className={`w-14 h-14 rounded-2xl flex items-center justify-center shadow-inner ${isOnline ? 'bg-blue-50 text-blue-600' : 'bg-slate-50 text-slate-300'}`}>
                                                     <Monitor className="w-7 h-7" />
                                                 </div>
-                                                <div className={`px-4 py-1.5 rounded-full text-[10px] font-black uppercase tracking-widest ${isActive ? 'bg-green-100 text-green-700 animate-pulse' : 'bg-slate-100 text-slate-500'}`}>
+                                                <div className={`px-4 py-1.5 rounded-full text-[10px] font-black uppercase tracking-widest ${isActive ? 'bg-green-100 text-green-700 animate-pulse' : (isOnline ? 'bg-blue-100 text-blue-700' : 'bg-slate-100 text-slate-500')}`}>
                                                     {isActive ? 'Washing' : (isOnline ? 'Idle' : 'Offline')}
                                                 </div>
                                             </div>
@@ -283,7 +283,7 @@ export default async function DashboardPage() {
                                                                 `Service: ${log.machines?.name}`}
                                                     </p>
                                                     <p className="text-xs font-bold text-teal-600">
-                                                        {log.actor?.email || 'System Guest'}
+                                                        {log.actor?.email || (log.metadata as any)?.email || 'System Guest'}
                                                     </p>
                                                     <div className="flex items-center gap-3 pt-1">
                                                         <div className="flex flex-col">

@@ -263,7 +263,7 @@ export default function AdminMachinesPage() {
         setSelectedQrMachine(machine);
         setIsQrDialogOpen(true);
         try {
-            const baseUrl = typeof window !== "undefined" ? window.location.origin : "";
+            const baseUrl = process.env.NEXT_PUBLIC_APP_URL || (typeof window !== "undefined" ? window.location.origin : "");
             const machineUrl = `${baseUrl}/machine/${machine.id}`;
             const url = await QRCode.toDataURL(machineUrl, {
                 width: 400,

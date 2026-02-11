@@ -19,6 +19,7 @@ import Link from "next/link";
 import { useToast } from "@/hooks/use-toast";
 import { Database } from "@/types/database.types";
 import { getMachineStatus } from "@/lib/machine-utils";
+import { Info } from "lucide-react";
 
 type MachineWithOwner = Database["public"]["Tables"]["machines"]["Row"] & {
   profiles: { full_name: string | null } | null;
@@ -221,6 +222,15 @@ export default function MachinePage() {
           </CardHeader>
 
           <CardContent className="space-y-4 pt-6 bg-white pb-10 px-6">
+            {!isOnline && (
+              <div className="bg-blue-50 border border-blue-100 rounded-2xl p-4 flex gap-3 items-start mb-6">
+                <Info className="w-5 h-5 text-blue-600 shrink-0 mt-0.5" />
+                <div>
+                  <p className="text-sm font-bold text-blue-900 leading-tight">Machine is currently offline</p>
+                  <p className="text-xs text-blue-700 mt-1">You can still purchase a service code now and use it once the machine is back online.</p>
+                </div>
+              </div>
+            )}
             <div className="grid grid-cols-1 gap-3">
               <button
                 onClick={() => setServiceType("self_serve")}
@@ -275,14 +285,14 @@ export default function MachinePage() {
 
             <Button
               onClick={() => handleCheckout("direct")}
-              disabled={isProcessing || !isOnline}
+              disabled={isProcessing}
               size="lg"
-              className={`w-full h-16 rounded-2xl text-lg font-black shadow-lg transition-all active:scale-95 mt-4 ${!isOnline ? 'bg-slate-200 text-slate-400' : (serviceType === "self_serve" ? "bg-teal-600" : "bg-blue-600")}`}
+              className={`w-full h-16 rounded-2xl text-lg font-black shadow-lg transition-all active:scale-95 mt-4 ${serviceType === "self_serve" ? "bg-teal-600" : "bg-blue-600"}`}
             >
               {isProcessing ? (
                 <Loader2 className="animate-spin" />
               ) : (
-                isOnline ? "Pay & Start Now" : "Currently Offline"
+                isOnline ? "Pay & Start Now" : "Buy Service Voucher"
               )}
             </Button>
 

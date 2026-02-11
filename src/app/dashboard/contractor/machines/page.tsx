@@ -59,7 +59,9 @@ export default function ContractorDashboard() {
             const assignedMachines = assignmentRows
                 .map((a) => a.machines)
                 .filter(Boolean) as Machine[];
-            setMachines(assignedMachines);
+
+            // Filter to only show ONLINE/ACTIVE machines for groomers
+            setMachines(assignedMachines.filter(m => m.status === 'online'));
         }
         setIsLoading(false);
     }, [supabase, toast]);
@@ -162,7 +164,7 @@ export default function ContractorDashboard() {
                                 <Key className="text-teal-200 w-5 h-5" />
                                 <h3 className="text-2xl font-black">Voucher Sync</h3>
                             </div>
-                            <p className="text-teal-50/80 font-medium">Activate for &apos;Done-For-You&apos; customers.</p>
+                            <p className="text-teal-50/80 font-medium">Redeem vouchers for customers</p>
                         </div>
                         <CardContent className="p-8 space-y-8">
                             <div className="space-y-4">
@@ -181,7 +183,6 @@ export default function ContractorDashboard() {
                                                         : "border-slate-50 bg-slate-50 text-slate-500 hover:border-slate-200"
                                                         }`}
                                                 >
-                                                    <div className={`w-3 h-3 rounded-full ${m.status === 'online' ? 'bg-green-500 shadow-[0_0_8px_rgba(34,197,94,0.5)]' : 'bg-slate-300'}`} />
                                                     {m.name}
                                                 </button>
                                             ))}
@@ -213,20 +214,6 @@ export default function ContractorDashboard() {
 
                 {/* 2. Manual Overrides (Secondary Control) */}
                 <div className="lg:col-span-5 space-y-6">
-                    <div className="px-2">
-                        <h3 className="text-xl font-black text-slate-900 tracking-tight">Manual Overrides</h3>
-                        <p className="text-xs text-slate-400 font-bold uppercase mt-1">Direct Hardware Bypass</p>
-                    </div>
-
-                    <div className="space-y-4 px-2">
-                        <Label className="text-[10px] font-bold text-slate-400 uppercase tracking-widest">Optional: Attribute to Customer (Email)</Label>
-                        <Input
-                            value={customerEmail}
-                            onChange={(e) => setCustomerEmail(e.target.value)}
-                            placeholder="customer@example.com"
-                            className="rounded-xl border-slate-100 bg-white h-10 text-sm shadow-sm"
-                        />
-                    </div>
 
                     <div className="space-y-4">
                         {isLoading ? (
@@ -247,32 +234,17 @@ export default function ContractorDashboard() {
                                             </div>
                                             <div>
                                                 <p className="font-black text-slate-900 leading-tight">{machine.name}</p>
-                                                <p className="text-[10px] font-bold text-slate-400 uppercase tracking-tight mt-0.5">
-                                                    {isActive ? '● Force Active' : '○ Standby'}
-                                                </p>
                                             </div>
                                         </div>
 
                                         <div className="flex flex-col items-end gap-2">
-                                            {isOverriding === machine.id ? (
-                                                <Loader2 className="w-5 h-5 animate-spin text-slate-400" />
-                                            ) : (
-                                                <Switch
-                                                    checked={!!isActive}
-                                                    onCheckedChange={() => handleOverride(machine.id, !!isActive)}
-                                                    className="data-[state=checked]:bg-orange-500"
-                                                />
-                                            )}
+
                                         </div>
                                     </div>
                                 );
                             })
                         )}
-                        <div className="p-4 bg-orange-50/50 rounded-2xl border border-orange-100 mt-4">
-                            <p className="text-[10px] font-bold text-orange-700 leading-relaxed uppercase tracking-tight">
-                                ⚠ Overrides bypass payment. All actions are logged under your identity for auditing.
-                            </p>
-                        </div>
+
                     </div>
                 </div>
             </div>

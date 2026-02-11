@@ -10,6 +10,7 @@ const supabaseAdmin = createClient<Database>(supabaseUrl, supabaseServiceKey);
 
 type RedeemRequest = {
     code?: string;
+    machineId?: string;
 };
 
 type ProfileRole = Database["public"]["Tables"]["profiles"]["Row"]["role"];
@@ -23,7 +24,9 @@ type VoucherWithMachine = Database["public"]["Tables"]["service_codes"]["Row"] &
 
 export async function POST(request: Request) {
     try {
-        const { code } = (await request.json()) as RedeemRequest;
+        const { code, machineId } = (await request.json()) as RedeemRequest;
+        console.log('[Voucher API] Redemption attempt:', { code, machineId });
+
         if (!code) {
             return NextResponse.json({ error: "Voucher code is required." }, { status: 400 });
         }
@@ -72,17 +75,15 @@ export async function POST(request: Request) {
         const voucherData = voucher as VoucherWithMachine | null;
 
         if (voucherError || !voucherData) {
+            console.error('[Voucher API] Code not found or not pending:', code);
             return NextResponse.json({ error: "Invalid or expired code." }, { status: 404 });
         }
 
-        // 4. Verify Ownership/Assignment access
-        // If Owner: Must own the machine
-        if (userProfile.role === 'owner' && voucherData.machines?.owner_id !== user.id) {
-            return NextResponse.json({ error: "This voucher is for a machine you do not own." }, { status: 403 });
+        // 3.1 Verify Machine Match (New Restriction)
+        if (machineId && voucherData.machine_id !== machineId) {
+            console.warn('[Voucher API] Machine mismatch:', { requested: machineId, actual: voucherData.machine_id });
+            return NextResponse.json({ error: "This voucher is for a different machine." }, { status: 400 });
         }
-        // If Contractor: Must be assigned (Skipping strict check for speed, relying on code knowledge)
-
-        // 5. Activate Machine
         console.log('[Voucher API] Activating machine:', voucherData.machine_id);
         const activeUntil = new Date();
         activeUntil.setMinutes(activeUntil.getMinutes() + 30); // 30 mins service
